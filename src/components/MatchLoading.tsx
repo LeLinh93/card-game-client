@@ -1,11 +1,12 @@
 import {useEffect, useState} from "react";
 import "./MatchLoading.css";
 
-// The pictures shown while a match loads (public/image/loadingGame), one after another
+// The pictures shown while a match loads (public/image/loadingGame), one after another. Paths are
+// relative to where the game is served (BASE_URL), e.g. robinlinh.com/cardgame/
 const PICTURES = [
-    "/image/loadingGame/menu_clash_FINAL.png",
-    "/image/loadingGame/menu_ridge2_facefix.png",
-    "/image/loadingGame/menu_versus_FINAL.png",
+    import.meta.env.BASE_URL + "image/loadingGame/menu_clash_FINAL.png",
+    import.meta.env.BASE_URL + "image/loadingGame/menu_ridge2_facefix.png",
+    import.meta.env.BASE_URL + "image/loadingGame/menu_versus_FINAL.png",
 ];
 const PICTURE_SECONDS = 2.5;
 

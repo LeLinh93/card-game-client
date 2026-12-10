@@ -48,9 +48,9 @@ export function Home(props:{session:Session, friends:Friend[], onDecks:()=>void,
     return(
         <div className={open ? "home-page panel-open" : "home-page"}>
             {/* The picture shows until the looping video can play, then the video fades in over it */}
-            <img className="home-background" src="/image/menu.png" alt=""/>
+            <img className="home-background" src={import.meta.env.BASE_URL + "image/menu.png"} alt=""/>
             <video className={videoReady ? "home-background home-video ready" : "home-background home-video"}
-                   src="/image/menu_loop2.mp4" autoPlay muted loop playsInline aria-hidden="true"
+                   src={import.meta.env.BASE_URL + "image/menu_loop2.mp4"} autoPlay muted loop playsInline aria-hidden="true"
                    onPlaying={()=>{setVideoReady(true)}}/>
 
             <aside className="play-panel panel" aria-hidden={!open} inert={!open}>

@@ -1,7 +1,7 @@
 import {useEffect} from "react";
 
 // The music played on the menus after login, on a loop (public/music)
-const MENU_MUSIC = "/music/menu.flac";
+const MENU_MUSIC = import.meta.env.BASE_URL + "music/menu.flac";
 const VOLUME = 1;
 
 // The song is decoded into memory once and looped there, so it loops without a gap: the plain

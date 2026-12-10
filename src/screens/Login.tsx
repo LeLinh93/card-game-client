@@ -24,7 +24,7 @@ export function Login(props:{onLogin:(username:string, password:string)=>Promise
 
     return(
         <div className="login-page">
-            <img className="login-background" src="/image/login.png" alt=""/>
+            <img className="login-background" src={import.meta.env.BASE_URL + "image/login.png"} alt=""/>
             <form className="login-form" onSubmit={submit}>
                 {props.notice ? <p className="login-notice">{props.notice}</p> : null}
                 <input type="text" placeholder="Username" aria-label="Username" autoComplete="username" autoFocus
