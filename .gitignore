@@ -24,3 +24,7 @@ Thumbs.db
 # Claude Code's local files
 .claude/settings.local.json
 .claude/worktrees
+
+# Raw card pictures made by tools/card_art.py
+tools/_card_art
+__pycache__
