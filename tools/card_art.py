@@ -36,6 +36,9 @@ FACTION = {
     'meria': "The world is the Merian Empire: humans of a Napoleonic-era empire with a touch of fantasy. Navy blue, gold and white, "
              "polished steel. "
              "Any emblem is a golden sun with a calm human face on navy blue. Any magic is warm golden sunlight.",
+    # No kingdom: each card's own description gives its colours
+    'neutral': "An old, wild fantasy world.",
+    'medives': "The world is Medives, the great and ancient seat of all magic, epic, serious and majestic. Mainly white, with accents of deep emerald green and gold. Any magic is brilliant white-gold light.",
     # Only colours, place and magic: naming armour or people here adds a crowd in winged helmets to every picture
     'aetheria': "The world is Aetheria: an ancient high-elf kingdom, high fantasy. Crimson, ivory white, gold and silver, white marble. "
                 "Any magic is pale-blue starlight.",
@@ -127,6 +130,7 @@ def main():
     p.add_argument('--keep', type=float, default=0.7, help='identity-edit LoRA strength, only with --ref')
     p.add_argument('--boost', type=float, default=4, help='how strongly the sketch is followed, only with --ref')
     p.add_argument('--size', default='1424x1296')
+    p.add_argument('--indoor', action='store_true', help='no sky or clouds in the style words, which open up indoor scenes')
     p.add_argument('--draw', action='store_true', help='really draw; without it the job is only printed')
     a = p.parse_args()
     if a.ref and not a.ref.is_file():
@@ -134,6 +138,8 @@ def main():
     paint = [(n, float(w)) for n, w in (x.split(':') for x in a.paint.split(','))] if a.paint else [('al3', a.style)]
     words = ' and '.join(PAINT[n][1] for n, _ in paint)
     text, seeds = prompt(a.faction, a.scene, a.ref, a.ink, a.char).replace('Al3riiaV style', words) if not a.edit else a.scene, [int(s) for s in a.seeds.split(',')]
+    if a.indoor:
+        text = text.replace('the whole background, sky, clouds, smoke, landscape and buildings are', 'the background walls, furniture and air are')
     if not a.draw:
         print(json.dumps(graph(text, a.ref and 'cardgame_' + a.ref.name, seeds[0], a, paint), indent=1))
         return
