@@ -39,6 +39,8 @@ FACTION = {
     # No kingdom: each card's own description gives its colours
     'neutral': "An old, wild fantasy world.",
     'medives': "The world is Medives, the great and ancient seat of all magic, epic, serious and majestic. Mainly white, with accents of deep emerald green and gold. Any magic is brilliant white-gold light.",
+    # Mercenaries from everywhere: each member's own description gives the colours
+    'teatime': "An old fantasy world of the Napoleonic era, natural and lived-in.",
     # Only colours, place and magic: naming armour or people here adds a crowd in winged helmets to every picture
     'aetheria': "The world is Aetheria: an ancient high-elf kingdom, high fantasy. Crimson, ivory white, gold and silver, white marble. "
                 "Any magic is pale-blue starlight.",
