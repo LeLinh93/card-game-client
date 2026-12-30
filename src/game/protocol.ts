@@ -44,6 +44,8 @@ export interface GameCard{
     needsTarget?:boolean;
     targets?:string[];
     targetHint?:string;
+    // The effects the player chooses from when playing it, and whether each can be used now
+    choices?:{text:string, ready:boolean}[];
 }
 
 export interface PlayerState{

@@ -101,3 +101,13 @@
     font-size: 14px;
     color: #ffd27a;
 }
+
+/* Effects to choose from are whole sentences: one below the other */
+.choice-long .trap-buttons {
+    flex-direction: column;
+    width: min(420px, 100%);
+}
+
+.choice-long .choice {
+    text-align: center;
+}

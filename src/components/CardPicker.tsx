@@ -25,7 +25,7 @@ export function CardPicker(props:{message:string, cards:GameCard[], picked:strin
                 </div>
                 <div className="picker-footer">
                     <button className="primary" disabled={!ready} onClick={props.onConfirm}>
-                        Confirm ({props.picked.length}/{Math.min(props.amount, props.cards.length)})
+                        {props.picked.length <= 0 && ready ? "Take none" : "Confirm (" + props.picked.length + "/" + Math.min(props.amount, props.cards.length) + ")"}
                     </button>
                 </div>
             </div>

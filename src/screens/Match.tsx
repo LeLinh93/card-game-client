@@ -182,6 +182,7 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
     // A machine dropped on the back row that can be built or played finished
     const [building, setBuilding] = useState<{card:GameCard, index:number}>(null);
     // A Starlit card just played: spend a counter on it?
+    const [choosing, setChoosing] = useState<{card:GameCard, data:Record<string, any>}>(null);
     const [spending, setSpending] = useState<{card:GameCard, data:Record<string, any>}>(null);
     // The player's face-down structure under the pointer, with its Activate button
     const [activatable, setActivatable] = useState<{card:GameCard, rect:DOMRect}>(null);
@@ -600,6 +601,7 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
                 setPick(null);
                 setBuilding(null);
                 setSpending(null);
+                setChoosing(null);
                 setPlacing(null);
             });
         });
@@ -706,12 +708,28 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
             if(target.kind === "card"){
                 data.target = target.cardID;
             }
+            if((card.choices || []).length > 0){
+                setChoosing({card, data});
+                return;
+            }
             if(card.canSpendCounter){
                 setSpending({card, data});
                 return;
             }
         }
         sendPlay(card, action, data);
+    }
+
+    // Which of the card's effects to use; -1 takes the card back
+    function chooseEffect(choice:number){
+        const {card, data} = choosing;
+        setChoosing(null);
+        if(choice < 0){
+            board.current.cancelHeld();
+            setHeldID(null);
+            return;
+        }
+        sendPlay(card, "playSpell", {...data, choice});
     }
 
     // spend: with a counter or without; null takes the card back
@@ -1097,6 +1115,11 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
                     <button onClick={()=>{chooseBuild("summonBack")}}>Play finished (pay {building.card.resources})</button>
                     <button onClick={()=>{chooseBuild("")}}>Cancel</button>
                 </div>
+            ) : null}
+            {choosing ? (
+                <ChoicePrompt card={choosing.card} question="Which effect?" long
+                              choices={choosing.card.choices.map((c, i) => ({id:String(i), text:c.text, note:c.ready ? "" : "Can't be used now", disabled:!c.ready}))}
+                              onAnswer={(id)=>{chooseEffect(Number(id))}} onCancel={()=>{chooseEffect(-1)}}/>
             ) : null}
             {spending ? (
                 <div className="match-pick match-question" role="dialog" aria-label={"Play " + spending.card.name}>
