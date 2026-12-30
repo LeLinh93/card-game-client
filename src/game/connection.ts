@@ -2,6 +2,23 @@ import {io, Socket} from "socket.io-client";
 import {endpoint} from "../api";
 import type {Mode} from "../screens/Home";
 
+// The state of a draft, from card-server's draft.ts: the cards are ids of the card list
+export interface DraftState{
+    phase:"pick" | "wild" | "build" | "ready";
+    turn:number;
+    turns:number;
+    // How many cards to pick now
+    picks:number;
+    offer:string[];
+    marked:string[];
+    // Every card picked so far
+    pool:string[];
+    deck:string[];
+    backline:string[];
+    secondsLeft:number;
+    opponent:{name:string, phase:string, turn:number, away:boolean};
+}
+
 // The match's socket.io connection to card-server: log in with the token, ask for a match, then send
 // and receive the game messages. One connection per match; closing it ends a bot match on the server.
 export class Connection{
@@ -47,6 +64,70 @@ export class Connection{
                 this.socket.emit("friendMatch", {friend:friendID});
             }
         });
+    }
+
+    // Drafts a deck first, against anyone or the friend whose invite was accepted. "onState" gets every
+    // change; resolves once both decks are ready and the server made the match. After a lost connection it
+    // logs in again and goes back to the draft.
+    draft(token:string, friendID:string, onState:(state:DraftState)=>void, onAway:(away:boolean)=>void):Promise<void>{
+        return new Promise((resolve, reject)=>{
+            let drafting = false, first = true;
+            const ask = ()=>{
+                if(drafting){
+                    this.socket.emit("draftRejoin");
+                }
+                else if(friendID){
+                    this.socket.emit("friendMatch", {friend:friendID});
+                }
+                else{
+                    this.socket.emit("draftQueue");
+                }
+            };
+            this.socket.on("draftState", (state:DraftState)=>{
+                drafting = true;
+                onState(state);
+            });
+            this.socket.once("draftEnded", (msg)=>{reject(new Error(msg.message))});
+            this.socket.once("queueInvalid", (msg)=>{reject(new Error(msg.status))});
+            this.socket.once("gameReady", (msg)=>{
+                this.gameID = msg.status;
+                ["connect", "disconnect", "login", "connect_error", "draftState"].forEach(e => this.socket.off(e));
+                resolve();
+            });
+            this.socket.on("disconnect", ()=>{onAway(true)});
+            this.socket.on("connect_error", ()=>{
+                if(first){
+                    reject(new Error("Couldn't reach the game server."));
+                }
+            });
+            this.socket.on("connect", ()=>{this.socket.emit("login", {token})});
+            this.socket.on("login", (msg)=>{
+                if(!msg || msg.status !== "success"){
+                    return reject(new Error("Your login has run out. Please log in again."));
+                }
+                first = false;
+                onAway(false);
+                ask();
+            });
+            this.socket.connect();
+        });
+    }
+
+    // The cards marked so far (or the deck as built so far): the server keeps them if the time runs out
+    draftMark(answer:{turn:number, cards:string[]} | {deck:string[], backline:string[]}){
+        this.socket.emit("draftMark", answer);
+    }
+
+    draftPick(turn:number, cards:string[]){
+        this.socket.emit("draftPick", {turn, cards});
+    }
+
+    draftDeck(deck:string[], backline:string[]){
+        this.socket.emit("draftDeck", {deck, backline});
+    }
+
+    draftLeave(){
+        this.socket.emit("draftLeave");
     }
 
     // A game action, e.g. {type:"clientReady"} or {type:"endTurn"}

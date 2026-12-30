@@ -1,0 +1,96 @@
+/* The summon scene of a hero covers the whole match */
+.summon-stage {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    overflow: hidden;
+}
+
+.summon-stage.playing {
+    display: block;
+}
+
+.summon-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.summon-name {
+    --in: 0;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 7%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 14px 20px 18px;
+    pointer-events: none;
+    text-align: center;
+    color: #fff3d6;
+    background: linear-gradient(90deg, transparent, rgba(9, 7, 6, 0.88) 28%, rgba(9, 7, 6, 0.88) 72%, transparent);
+    clip-path: inset(0 calc((1 - var(--in)) * 50%));
+}
+
+.summon-name::before,
+.summon-name::after {
+    content: "";
+    position: absolute;
+    left: 14%;
+    right: 14%;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, #e2b45a 25%, #fff0c0 50%, #e2b45a 75%, transparent);
+}
+
+.summon-name::before {
+    top: 0;
+}
+
+.summon-name::after {
+    bottom: 0;
+}
+
+.summon-name span {
+    font-size: clamp(13px, 1.9vh, 20px);
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: #e9bd66;
+}
+
+.summon-name strong {
+    font-family: GWENT, Georgia, serif;
+    font-size: clamp(30px, 6.4vh, 72px);
+    line-height: 1.1;
+    font-weight: normal;
+    text-shadow: 0 2px 0 #3a2208, 0 4px 18px rgba(0, 0, 0, 0.8);
+}
+
+.summon-name q {
+    font-size: clamp(15px, 2.4vh, 26px);
+    font-style: italic;
+}
+
+/* The board jumps when the card hits it */
+.match-scene.summon-hit {
+    animation: summon-hit 420ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+@keyframes summon-hit {
+    0% {transform: none}
+    12% {transform: translate(0, 14px) scale(1.012)}
+    28% {transform: translate(-9px, -8px) scale(1.01)}
+    45% {transform: translate(7px, 5px)}
+    64% {transform: translate(-4px, -3px)}
+    82% {transform: translate(2px, 1px)}
+    100% {transform: none}
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .match-scene.summon-hit {
+        animation: none;
+    }
+}

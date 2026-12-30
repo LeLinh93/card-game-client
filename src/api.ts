@@ -1,6 +1,8 @@
 // The card-server endpoints the game uses. Like the Unity client, the requests are sent as form
 // data with the login token in the body; the server answers errors with status 500 and a text.
 
+import {Look} from "./looks";
+
 export const endpoint:string = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export interface Deck{
@@ -35,7 +37,15 @@ export interface Metadata{
     minDeckSize:number;
 }
 
+// A keyword on a card and what it means
+export interface Attribute{
+    name:string;
+    des:string;
+}
+
 export interface LoginAnswer{
+    // An older server doesn't send it
+    look?:Look;
     token:string;
     activeDeck:string;
     decks:Deck[];
@@ -76,6 +86,9 @@ export const api = {
     metadata():Promise<Metadata>{
         return send("/metadataGame");
     },
+    attributes():Promise<Attribute[]>{
+        return send("/metadata").then(m => m.attribute || []);
+    },
     cardList():Promise<Card[]>{
         return send("/cardList");
     },
@@ -90,6 +103,9 @@ export const api = {
             deck:JSON.stringify(deck.deck),
             backline:JSON.stringify(deck.backline)
         });
+    },
+    saveLook(token:string, look:Look):Promise<Look>{
+        return post("/saveLook", {token, avatar:look.avatar, cardBack:look.cardBack});
     },
     activeDeck(token:string, deckID:string):Promise<{activeDeck:string}>{
         return post("/activeDeck", {token, _id:deckID});

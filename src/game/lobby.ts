@@ -50,8 +50,9 @@ export class Lobby{
         this.socket.emit("declineFriend", {id});
     }
 
-    inviteFriend(id:string){
-        this.socket.emit("inviteFriend", {id});
+    // draft: to a match with drafted decks
+    inviteFriend(id:string, draft:boolean){
+        this.socket.emit("inviteFriend", {id, draft});
     }
 
     cancelInvite(){

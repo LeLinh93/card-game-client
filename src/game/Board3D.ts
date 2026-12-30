@@ -1,16 +1,20 @@
 import {
-    AdditiveBlending, Box3, BufferGeometry, CanvasTexture, Color, DoubleSide, Euler, Float32BufferAttribute, Material, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Plane, PlaneGeometry,
+    AdditiveBlending, Box3, BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, Euler, Float32BufferAttribute, Material, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Plane, PlaneGeometry,
     Quaternion, Raycaster, RepeatWrapping, sRGBEncoding, Texture, Vector2, Vector3
 } from "three";
 import {Engine3D} from "./Engine3D";
-import {cardCanvas, FieldBand, fieldSquareCanvas, squareCanvas, squareFrom} from "./cardTexture";
+import {lightScene} from "./lighting";
+import {paintBoard} from "./boardArt";
+import {backImage, avatarImage, Look, squareBackImage} from "../looks";
+import {canvasOf, cardCanvas, deckCanvas, FieldBand, fieldSquareCanvas, loadImage, squareCanvas, squareFrom} from "./cardTexture";
 import {CardFace, HAS_STATS} from "../components/CardView";
+import {cracks, shockwave} from "./cracks";
+import {Hero, heroOf, heroVideo} from "./heroes";
 import {canAttack, canUseActive, GameCard, isKnown, stunTurns} from "./protocol";
 
 // Assets of the threngine project
 const CARD_GEOMETRY = "75lh4pn8";    // "cardGame": the meshes Card_Front and Card_Back
 const SQUARE_GEOMETRY = "ztthtet7";    // "SquareCard": a card on the field, showing its picture
-const CARD_BACK_MATERIAL = "b0g6q05i";    // "card_border", the back the decks show
 // "Door Close" opens the sphere played backwards (0) and closes it forwards (1); the scene loads closed
 const SPHERE_ANIMATION = "f0p48svl";
 // "End Turn ": the button flips over (1) when the player ends their turn, and back (0) on their next
@@ -18,6 +22,9 @@ const END_TURN_ANIMATION = "qfirstje";
 const END_TURN_BUTTON = "BUTTON";
 // Objects of the play area: the player sits on the near side
 const DECKS = {player:"Deck1", opponent:"Deck"};
+// Where a deck's texture has the card back, in parts of its height, and below it the strip for the cards' edges
+const DECK_BACK = {top:0.025, bottom:0.87};
+const AVATARS = ["Avatar1", "Avatar2"];
 // The sphere's two halves (Sphere, Sphere001) open and close under it; "Sphere_gizmo" has no meshes
 const SPHERE = "gate_gizmo";
 // Each player's portal, in the corner of their side: an attacker dropped on the opponent's attacks
@@ -79,6 +86,8 @@ const COMET_COLOR = 0x5fc4ff;
 
 const DRAW_TIME = 550;
 const PLACE_TIME = 380;
+// How long the cracks in the floor glow after a hero has landed
+const SHATTER_TIME = 1700;
 // How high a drawn card lifts off the deck, in m
 const DRAW_ARC = 0.03;
 // Drawn above everything else in the scene
@@ -107,12 +116,12 @@ const DECK_COUNTER_SIZE = 0.016;
 export type Side = "player" | "opponent";
 export type Row = "front" | "back";
 export type DropTarget = {kind:"sphere"} | {kind:"zone", row:Row, index:number} | {kind:"card", cardID:string} | {kind:"board"} | null;
-// The band over a field card: a stunned card, or a building site with its progress
+// The band over a field card: a building site with the progress it still needs
 function fieldBand(card:GameCard):FieldBand{
     if(card.site){
-        return {text:"Building " + card.site.progress + "/" + card.site.need, color:"rgba(196, 110, 24, 0.9)", done:card.site.progress / card.site.need};
+        return {text:"Progress " + (card.site.need - card.site.progress), color:"rgba(196, 110, 24, 0.9)", done:card.site.progress / card.site.need};
     }
-    return stunTurns(card) > 0 ? {text:"Stunned", color:"rgba(116, 74, 190, 0.85)"} : null;
+    return null;
 }
 
 // How a hand card is dragged: onto a zone (units, structures, traps); with a line to the card it is
@@ -129,8 +138,9 @@ interface Tween{
 
 // On a field card: a gold glow round a hero, a dark layer while it can't attack, a glowing
 // diamond in its top left corner while its Active skill can be used, a thin gold border, and its
-// kind's symbol in the top right corner
-type Mark = "hero" | "dim" | "active" | "border" | "symbol";
+// kind's symbol in the top right corner, and a turning spiral with stars circling it while it is stunned
+type Mark = "hero" | "dim" | "active" | "border" | "symbol" | "stun";
+const STUN_STARS = 4;
 // The symbols: a white pawn for a unit, a white rook for a structure, a gold crown for a hero
 type CardSymbol = "pawn" | "rook" | "crown";
 
@@ -159,8 +169,11 @@ const unlit = (params = {}) => new MeshBasicMaterial({toneMapped:false, ...param
 export class Board3D{
     private cardTemplate:Object3D;
     private squareTemplate:Object3D;
-    private backMaterial:Material;
-    private squareBackMaterial:Material;
+    // Each side's card back: card shaped and square
+    private backMaterials:Record<Side, Material> = {player:unlit({color:0x26324a, depthTest:false}), opponent:unlit({color:0x26324a, depthTest:false})};
+    private squareBackMaterials:Record<Side, Material> = {player:unlit({color:0x26324a}), opponent:unlit({color:0x26324a})};
+    // Puts the project's own decks and avatars back
+    private undoLooks:(()=>void)[] = [];
     private squareMaterials = new Map<string, {material:MeshBasicMaterial, ready:Promise<void>}>();
     // The card's length in m, which the hand card's height matches when it lands
     private cardLength:number;
@@ -208,21 +221,21 @@ export class Board3D{
         return this.engine.engine.services.render.camera as PerspectiveCamera;
     }
 
-    // Loads the card models and finds the decks, sphere and counters; call once the scene is up
+    // Takes the match's light away again
+    private unlight:()=>void = null;
+    // The same for our paintings
+    private unpaint:()=>void = null;
+
+    // Loads the card models, lights the scene and finds the decks, sphere and counters; call once the scene is up
     async prepare(){
         const services = this.engine.engine.services;
-        const [cardTemplate, squareTemplate, back] = await Promise.all([
+        const [cardTemplate, squareTemplate] = await Promise.all([
             services.geometry.getClone(CARD_GEOMETRY),
             services.geometry.getClone(SQUARE_GEOMETRY),
-            services.material.getMaterial(CARD_BACK_MATERIAL),
         ]);
-        // The back's picture, unlit like the fronts (a copy of the project's shader material draws black)
-        const backMap = (back.getMaterials()[0] as any).map;
-        this.backMaterial = unlit({map:backMap, depthTest:false});
-        const squareBack = new CanvasTexture(squareFrom(backMap.image));
-        squareBack.flipY = false;
-        squareBack.encoding = sRGBEncoding;
-        this.squareBackMaterial = unlit({map:squareBack});
+        // No frame may have been drawn yet (the match loads while the player looks at another tab), and
+        // the places measured below need the scene's final sizes
+        this.scene.updateMatrixWorld(true);
         this.cardTemplate = cardTemplate;
         // Scaled inside, as the cards' own scale is set by the animations (1 when still)
         squareTemplate.children.forEach((child)=>{
@@ -251,6 +264,18 @@ export class Board3D{
                 }
             });
         });
+        if(!this.stopped){
+            this.unlight = lightScene(this.engine);
+            // Without the paintings the project's own textures stay
+            await paintBoard(this.scene).then((undo)=>{
+                if(this.stopped){
+                    undo();
+                }
+                else{
+                    this.unpaint = undo;
+                }
+            }, (e)=>{console.log(e)});
+        }
         this.sphere = new Box3().setFromObject(this.scene.getObjectByName(SPHERE)).getCenter(new Vector3());
         (Object.keys(PORTALS) as Side[]).forEach((side)=>{
             const portal = this.scene.getObjectByName(PORTALS[side]);
@@ -260,14 +285,68 @@ export class Board3D{
         });
     }
 
-    // The card back's picture, for the hands drawn in HTML
-    get backImage():string{
-        const map = (this.backMaterial as any).map;
-        return map && map.image ? map.image.src : "";
+    // Gives a side its player's card back (the deck, the cards in flight and face down) and avatar;
+    // call before the side's first card moves
+    async setLook(side:Side, look:Look){
+        const [back, square, avatar] = await Promise.all([backImage(look.cardBack), squareBackImage(look.cardBack), avatarImage(look.avatar)]
+            // A picture that doesn't load must not hold up the match: that part stays as it is
+            .map(src => loadImage(src).catch((e):HTMLImageElement=>{
+                console.log("picture failed", src, e);
+                return null;
+            })));
+        if(this.stopped){
+            return;
+        }
+        // Unlit like the fronts
+        if(back){
+            this.backMaterials[side] = unlit({map:this.texture(canvasOf(back)), depthTest:false});
+            const deck = this.scene.getObjectByName(DECKS[side]) as Mesh;
+            this.replace(deck, unlit({map:this.texture(deckCanvas(back, DECK_BACK.top, DECK_BACK.bottom)), color:0xd8d8d8}));
+        }
+        if(square){
+            this.squareBackMaterials[side] = unlit({map:this.texture(squareFrom(square))});
+        }
+        if(!avatar){
+            return;
+        }
+
+        // Of the two avatars, the player's is the nearer one
+        const avatars = AVATARS.map(name => this.scene.getObjectByName(name) as Mesh)
+            .sort((a, b) => b.getWorldPosition(new Vector3()).z - a.getWorldPosition(new Vector3()).z);
+        const mesh = avatars[side === "player" ? 0 : 1];
+        // The model shows a part of a tall picture; ours is square and shown whole
+        const geometry = mesh.geometry.clone();
+        const uv = geometry.attributes.uv as BufferAttribute;
+        const heights = Array.from({length:uv.count}, (_, i) => uv.getY(i));
+        const top = Math.min(...heights), height = Math.max(...heights) - top;
+        heights.forEach((v, i)=>{uv.setY(i, (v - top) / height)});
+        this.replace(mesh, unlit({map:this.texture(squareFrom(avatar))}), geometry);
+    }
+
+    private replace(mesh:Mesh, material:Material, geometry:BufferGeometry = null){
+        const before = {material:mesh.material, geometry:mesh.geometry};
+        mesh.material = material;
+        if(geometry){
+            mesh.geometry = geometry;
+        }
+        this.undoLooks.push(()=>{
+            mesh.material = before.material;
+            mesh.geometry = before.geometry;
+            (material as any).map.dispose();
+            material.dispose();
+            geometry?.dispose();
+        });
     }
 
     stop(){
         this.stopped = true;
+        // The other way round than they were put on: both change the same materials
+        this.unpaint?.();
+        this.unpaint = null;
+        this.unlight?.();
+        this.unlight = null;
+        this.undoLooks.forEach(undo => undo());
+        this.undoLooks = [];
         if(this.frame !== null){
             cancelAnimationFrame(this.frame);
         }
@@ -290,7 +369,7 @@ export class Board3D{
         const front = unlit({color:0x222222, depthTest:false});
         card.traverse((o)=>{
             if((o as Mesh).isMesh){
-                (o as Mesh).material = o.name === "Card_Front" ? front : this.backMaterial;
+                (o as Mesh).material = o.name === "Card_Front" ? front : this.backMaterials[side];
                 o.renderOrder = RENDER_ORDER;
             }
         });
@@ -334,7 +413,7 @@ export class Board3D{
                 const card = cards[i] || null;
                 const current = this.field[side][row][i];
                 if(current && card && current.cardID === card.id){
-                    this.setLook(current, card);
+                    this.setFace(side, current, card);
                     this.setMarks(side, current, card);
                     continue;
                 }
@@ -355,26 +434,76 @@ export class Board3D{
         await Promise.all(moves);
     }
 
+    // A hero's summon scene brings the card down itself: it is then on its zone at once
+    private landed:string = null;
+
+    land(cardID:string){
+        this.landed = cardID;
+    }
+
+    // The floor breaks where a hero lands: glowing cracks and a shockwave on the stone, under every card
+    async shatter(side:Side, row:Row, index:number, hero:Hero){
+        const at = this.slotPosition(side, row, index);
+        const lay = (canvas:HTMLCanvasElement, high:number)=>{
+            const material = unlit({map:this.texture(canvas), transparent:true, depthWrite:false, blending:AdditiveBlending});
+            const mesh = new Mesh(new PlaneGeometry(1, 1), material);
+            mesh.rotation.x = -Math.PI / 2;
+            mesh.position.copy(at).setY(this.squareTop * high);
+            this.scene.add(mesh);
+            return {mesh, material};
+        };
+        const crack = lay(cracks(hero.deep, hero.light), 0.3), ring = lay(shockwave(hero.deep, hero.light), 0.4);
+        crack.mesh.scale.setScalar(SLOT * 5);
+        await this.tween(SHATTER_TIME, (t)=>{
+            crack.material.opacity = Math.min(1, t * 20) * (1 - easeInOut(Math.max(0, (t - 0.35) / 0.65)));
+            const out = Math.min(1, t / 0.4);
+            ring.mesh.scale.setScalar(SLOT * (1 + 6 * (1 - Math.pow(1 - out, 3))));
+            ring.material.opacity = 1 - out * out;
+        });
+        [crack, ring].forEach(({mesh, material})=>{
+            mesh.removeFromParent();
+            mesh.geometry.dispose();
+            material.map.dispose();
+            material.dispose();
+        });
+    }
+
+    // Takes the card the player holds out of sight while its summon scene plays
+    hideHeld(cardID:string){
+        if(this.held && this.held.cardID === cardID){
+            this.held.object.visible = false;
+        }
+    }
+
     private placeCard(side:Side, row:Row, index:number, card:GameCard, fromDeck:boolean):Promise<void>{
         let object:Object3D;
         let from:{position:Vector3, rotation:Quaternion};
         if(this.held && this.held.cardID === card.id && side === "player"){
             object = this.held.object;
+            object.visible = true;
             from = {position:object.position.clone(), rotation:object.quaternion.clone()};
             this.held = null;
         }
         else{
-            object = this.square(this.squareBackMaterial);
+            object = this.square(this.squareBackMaterials[side]);
             const origin = fromDeck ? this.decks[side] : this.screenPoint(this.handArea(side)) || this.decks[side];
             from = {position:origin.clone(), rotation:FLAT.clone()};
             object.position.copy(from.position);
             this.scene.add(object);
         }
         const fieldCard:FieldCard = {cardID:card.id, look:null, object, card, marks:{}};
-        this.setLook(fieldCard, card);
+        this.setFace(side, fieldCard, card);
         this.setMarks(side, fieldCard, card);
         this.field[side][row][index] = fieldCard;
         const to = this.slotPosition(side, row, index);
+        if(this.landed === card.id){
+            this.landed = null;
+            object.visible = true;
+            object.position.copy(to);
+            object.quaternion.copy(FLAT);
+            object.scale.setScalar(1);
+            return Promise.resolve();
+        }
         const fromScale = object.scale.x;
         return this.tween(PLACE_TIME, (t)=>{
             const e = easeInOut(t);
@@ -388,14 +517,19 @@ export class Board3D{
     // Face-down cards show the back; the others their picture
     // Face-down cards show the back; units and structures their picture with their stats, the others
     // just their picture. A card turned face up flips over; changed stats show once drawn.
-    private setLook(fieldCard:FieldCard, card:GameCard){
+    private setFace(side:Side, fieldCard:FieldCard, card:GameCard){
         let look = "back";
         let draw:()=>Promise<HTMLCanvasElement> = null;
         if(!card.isHidden && isKnown(card) && card.imagePath){
-            const stats = HAS_STATS.includes(card.type) ? {attack:card.attack, defense:card.defense, health:card.health} : null;
+            const stats = HAS_STATS.includes(card.type) ? {attack:card.attack, defense:card.defense, health:card.health, wounded:card.health < card.maxHealth} : null;
             const band = fieldBand(card);
-            look = card.imagePath + (stats ? "|" + [stats.attack, stats.defense, stats.health].join("/") : "") + (card.negated ? "|negated" : "") + (band ? "|" + band.text : "");
-            draw = stats || card.negated || band ? ()=>fieldSquareCanvas(card.imagePath, stats, !!card.negated, band) : ()=>squareCanvas(card.imagePath);
+            const counters = Object.values(card.counters || {}).reduce((sum, n) => sum + n, 0);
+            look = card.imagePath + (stats ? "|" + [stats.attack, stats.defense, stats.health, stats.wounded].join("/") : "") + (card.negated ? "|negated" : "") + (band ? "|" + band.text : "") + (counters ? "|c" + counters : "");
+            draw = stats || card.negated || band || counters ? ()=>fieldSquareCanvas(card.imagePath, stats, !!card.negated, band, counters) : ()=>squareCanvas(card.imagePath);
+            const hero = heroOf(card);
+            if(hero){
+                this.showMoving(hero, look, ()=>fieldSquareCanvas("", stats, !!card.negated, band, counters));
+            }
         }
         if(fieldCard.look === look){
             return;
@@ -403,7 +537,7 @@ export class Board3D{
         const before = fieldCard.look;
         fieldCard.look = look;
         if(!draw){
-            this.setMaterial(fieldCard.object, this.squareBackMaterial);
+            this.setMaterial(fieldCard.object, this.squareBackMaterials[side]);
             return;
         }
         const {material, ready} = this.squareMaterial(look, draw);
@@ -426,6 +560,62 @@ export class Board3D{
     private pictureMaterial(imagePath:string):Material{
         return this.squareMaterial(imagePath, ()=>squareCanvas(imagePath)).material;
     }
+
+    // A hero's picture moves on the field: the frames of their video, with the same numbers and marks
+    // over them. Without the video the card keeps its still picture.
+    private moving = new Map<string, {video:HTMLVideoElement, over:HTMLCanvasElement, canvas:HTMLCanvasElement, time:number}>();
+    private movingFrame:number = null;
+
+    private async showMoving(hero:Hero, look:string, drawOver:()=>Promise<HTMLCanvasElement>){
+        if(this.moving.has(look)){
+            return;
+        }
+        try{
+            const [video, over] = await Promise.all([heroVideo(hero), drawOver()]);
+            if(!video || this.stopped || this.moving.has(look)){
+                return;
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = over.width;
+            this.moving.set(look, {video, over, canvas, time:-1});
+            if(this.movingFrame === null){
+                this.movingFrame = requestAnimationFrame(this.moveHeroes);
+            }
+        }
+        catch(e){
+            console.log("hero picture failed", e);
+        }
+    }
+
+    private moveHeroes = ()=>{
+        this.movingFrame = this.stopped ? null : requestAnimationFrame(this.moveHeroes);
+        const shown = new Set<string>();
+        (["player", "opponent"] as Side[]).forEach(side => (["front", "back"] as Row[]).forEach(row => this.field[side][row].forEach((card)=>{
+            if(card && card.look){
+                shown.add(card.look);
+            }
+        })));
+        this.moving.forEach((picture, look)=>{
+            const made = this.squareMaterials.get(look);
+            // Only what is on the field, and only once a new frame of the video is there
+            if(!shown.has(look) || !made || !made.material.map || picture.video.currentTime === picture.time){
+                return;
+            }
+            const {video, over, canvas} = picture;
+            if(video.paused){
+                video.play().catch(()=>{});
+            }
+            picture.time = video.currentTime;
+            const width = video.videoWidth, height = video.videoHeight / 2, side = Math.min(width, height);
+            const g = canvas.getContext("2d");
+            g.drawImage(video, (width - side) / 2, (height - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
+            g.drawImage(over, 0, 0);
+            if(made.material.map.image !== canvas){
+                made.material.map = this.texture(canvas);
+            }
+            made.material.map.needsUpdate = true;
+        });
+    };
 
     private squareMaterial(key:string, draw:()=>Promise<HTMLCanvasElement>){
         if(!this.squareMaterials.has(key)){
@@ -724,6 +914,7 @@ export class Board3D{
         this.showMark(fieldCard, "hero", shown && !!card.hero);
         this.showMark(fieldCard, "dim", mine && (card.type === "unit" || card.type === "structure") && card.attack > 0 && !canAttack(card));
         this.showMark(fieldCard, "active", mine && this.yourTurn && canUseActive(card));
+        this.showMark(fieldCard, "stun", shown && stunTurns(card) > 0);
     }
 
     private showMark(fieldCard:FieldCard, mark:Mark, on:boolean){
@@ -740,7 +931,7 @@ export class Board3D{
             fieldCard.marks[mark] = mesh;
         }
         mesh.visible = true;
-        if((mark === "hero" || mark === "active") && this.markFrame === null){
+        if((mark === "hero" || mark === "active" || mark === "stun") && this.markFrame === null){
             this.markFrame = requestAnimationFrame(this.pulseMarks);
         }
     }
@@ -755,6 +946,11 @@ export class Board3D{
                 // Over the card's picture (with the depth test, the picture hides it)
                 active:unlit({map:this.diamondTexture(), transparent:true, depthTest:false, depthWrite:false}),
                 border:unlit({map:this.borderTexture(), transparent:true, depthTest:false, depthWrite:false}),
+                stun:unlit({color:0x1b0f33, transparent:true, opacity:0.5, depthWrite:false}),
+            };
+            this.stunMaterials = {
+                spiral:unlit({map:this.spiralTexture(), transparent:true, depthTest:false, depthWrite:false}),
+                star:unlit({map:this.starTexture(), transparent:true, depthTest:false, depthWrite:false}),
             };
             const symbol = (texture:Texture) => unlit({map:texture, transparent:true, depthTest:false, depthWrite:false});
             this.symbolMaterials = {pawn:symbol(this.pawnTexture()), rook:symbol(this.rookTexture()), crown:symbol(this.crownTexture())};
@@ -766,7 +962,7 @@ export class Board3D{
             geometry = new PlaneGeometry(size * HERO_GLOW_SIZE, size * HERO_GLOW_SIZE);
             position = new Vector3(0, 0.0012, 0);
         }
-        else if(mark === "dim"){
+        else if(mark === "dim" || mark === "stun"){
             geometry = new PlaneGeometry(size, size);
             position = new Vector3(0, this.squareTop + 0.0002, 0);
         }
@@ -788,11 +984,101 @@ export class Board3D{
         const mesh = new Mesh(geometry, mark === "symbol" ? this.symbolMaterials.pawn : this.markMaterials[mark]);
         mesh.position.copy(position);
         // The border under the dark layer, the symbols and the diamond over it
-        mesh.renderOrder = {hero:RENDER_ORDER - 1, border:1, dim:2, symbol:3, active:3}[mark];
+        mesh.renderOrder = {hero:RENDER_ORDER - 1, border:1, dim:2, stun:2, symbol:3, active:3}[mark];
         // Not part of the card: its picture isn't put on the mark, and the pointer finds the card only
         mesh.userData.mark = true;
         mesh.raycast = ()=>{};
+        if(mark === "stun"){
+            this.addStun(mesh);
+        }
         return mesh;
+    }
+
+    private stunMaterials:{spiral:MeshBasicMaterial, star:MeshBasicMaterial} = null;
+
+    // Over the dark layer of a stunned card: the spiral, and the stars that circle above it
+    private addStun(layer:Mesh){
+        const add = (width:number, material:Material, order:number)=>{
+            const geometry = new PlaneGeometry(width, width);
+            geometry.rotateX(-Math.PI / 2);
+            const mesh = new Mesh(geometry, material);
+            mesh.renderOrder = order;
+            mesh.userData.mark = true;
+            mesh.raycast = ()=>{};
+            layer.add(mesh);
+        };
+        add(this.squareSize * 0.42, this.stunMaterials.spiral, 4);
+        for(let i = 0; i < STUN_STARS; i++){
+            add(this.squareSize * 0.15, this.stunMaterials.star, 5);
+        }
+        this.turnStun(layer, 0);
+    }
+
+    // The numbers at the bottom of the card stay free
+    private turnStun(layer:Object3D, now:number){
+        const size = this.squareSize, middle = -size * 0.1;
+        const [spiral, ...stars] = layer.children;
+        spiral.position.set(0, 0.0002, middle);
+        spiral.rotation.y = now / 420;
+        spiral.scale.setScalar(1 + 0.05 * Math.sin(now / 260));
+        stars.forEach((star, i)=>{
+            const angle = now / 620 + i / stars.length * Math.PI * 2;
+            star.position.set(Math.cos(angle) * size * 0.29, size * (0.08 + 0.03 * Math.sin(now / 240 + i * 1.7)), middle + Math.sin(angle) * size * 0.2);
+            star.rotation.y = Math.sin(now / 300 + i * 2) * 0.35;
+        });
+    }
+
+    // A white and violet spiral with a dark edge, so it shows on any picture
+    private spiralTexture():Texture{
+        return this.textures.spiral || (this.textures.spiral = this.canvasTexture(512, 512, true, (g)=>{
+            const turns = 3.1, end = turns * Math.PI * 2;
+            const draw = (color:string, extra:number)=>{
+                g.strokeStyle = color;
+                g.lineCap = "round";
+                for(let a = 0.5; a < end; a += 0.04){
+                    // Thicker outwards, thin again at its tail
+                    const part = a / end, tail = Math.min(1, (1 - part) * 7);
+                    g.lineWidth = (7 + 19 * part) * (0.25 + 0.75 * tail) + extra;
+                    g.beginPath();
+                    [a, a + 0.05].forEach((b, i)=>{
+                        const r = 218 * Math.pow(b / end, 0.92);
+                        const x = 256 + Math.cos(b) * r, y = 256 + Math.sin(b) * r;
+                        if(i){
+                            g.lineTo(x, y);
+                        }
+                        else{
+                            g.moveTo(x, y);
+                        }
+                    });
+                    g.stroke();
+                }
+            };
+            draw("rgba(34, 14, 66, 0.9)", 14);
+            draw("#b58cff", 4);
+            draw("#fbf6ff", -3);
+        }));
+    }
+
+    // A small golden star with a dark edge
+    private starTexture():Texture{
+        return this.textures.star || (this.textures.star = this.canvasTexture(128, 128, true, (g)=>{
+            g.beginPath();
+            for(let i = 0; i < 10; i++){
+                const r = i % 2 ? 23 : 50, a = i * Math.PI / 5 - Math.PI / 2;
+                g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r);
+            }
+            g.closePath();
+            g.lineJoin = "round";
+            g.lineWidth = 14;
+            g.strokeStyle = "#3b2005";
+            g.stroke();
+            const gold = g.createRadialGradient(56, 50, 4, 64, 64, 54);
+            gold.addColorStop(0, "#fffbe0");
+            gold.addColorStop(0.45, "#ffdf62");
+            gold.addColorStop(1, "#f0a01e");
+            g.fillStyle = gold;
+            g.fill();
+        }));
     }
 
     // The hero glow and the Active mark pulse gently while any is shown
@@ -801,7 +1087,12 @@ export class Board3D{
             this.field[side][row].some(f => f && f.marks[mark] && f.marks[mark].visible)));
         this.markMaterials.hero.opacity = 0.75 + 0.25 * Math.sin(now / 320);
         this.markMaterials.active.opacity = 0.8 + 0.2 * Math.sin(now / 200);
-        this.markFrame = !this.stopped && (lit("hero") || lit("active")) ? requestAnimationFrame(this.pulseMarks) : null;
+        (["player", "opponent"] as Side[]).forEach(side => (["front", "back"] as Row[]).forEach(row => this.field[side][row].forEach((f)=>{
+            if(f && f.marks.stun && f.marks.stun.visible){
+                this.turnStun(f.marks.stun, now);
+            }
+        })));
+        this.markFrame = !this.stopped && (lit("hero") || lit("active") || lit("stun")) ? requestAnimationFrame(this.pulseMarks) : null;
     }
 
     // A thin gold line just inside the card's edge, in the gold of the hand cards' frame (much thinner)
@@ -1014,7 +1305,7 @@ export class Board3D{
 
     // The opponent sacrificed a card from their hand: it comes face down from their hand into the sphere
     async sacrificeFrom(side:Side){
-        const object = this.square(this.squareBackMaterial);
+        const object = this.square(this.squareBackMaterials[side]);
         object.position.copy(this.screenPoint(this.handArea(side)) || this.decks[side]);
         this.scene.add(object);
         this.setSphereOpen(true);
@@ -1045,7 +1336,7 @@ export class Board3D{
     // a holo line from "from" (the hand card on screen) to the pointer. targets: the cards it can aim at.
     startDrag(card:GameCard, x:number, y:number, kind:DragKind = "summon", targets:string[] = [], from:{x:number, y:number} = null){
         this.cancelDrag();
-        const object = this.square(isKnown(card) && card.imagePath ? this.pictureMaterial(card.imagePath) : this.squareBackMaterial);
+        const object = this.square(isKnown(card) && card.imagePath ? this.pictureMaterial(card.imagePath) : this.squareBackMaterials.player);
         object.scale.setScalar(DRAG_SCALE);
         this.scene.add(object);
         let beam:Mesh = null;
@@ -1158,6 +1449,42 @@ export class Board3D{
         flare.dispose();
     }
 
+    // An arrow from the card whose skill targets one card on the field (or from the player's hand, when it isn't on
+    // the field) to the pointer, until endAim. The targets glow, the one under the pointer gold.
+    startAim(source:string, targets:string[]){
+        this.endAim();
+        const found = this.fieldCard("player", source) || this.fieldCard("opponent", source);
+        const from = found ? this.slotPosition(this.fieldCard("player", source) ? "player" : "opponent", found.row, found.index) : new Vector3(FIELD_X, 0, BOARD.maxZ);
+        from.y = 0.004;
+        const beam = this.makeBeam();
+        beam.visible = false;
+        this.scene.add(beam);
+        this.aiming = {beam, from, targets:new Set(targets)};
+        this.markPick(this.aiming.targets, new Set());
+        this.runBeam();
+    }
+
+    moveAim(x:number, y:number){
+        const end = this.aiming && this.pointerPoint(x, y, 0.004);
+        if(!end){
+            return;
+        }
+        this.aiming.beam.visible = true;
+        this.placeBeam(this.aiming.beam, this.aiming.from, end);
+        const hit = this.fieldCardAt(x, y);
+        this.markPick(this.aiming.targets, new Set(hit && this.aiming.targets.has(hit.cardID) ? [hit.cardID] : []));
+    }
+
+    endAim(){
+        if(this.aiming){
+            this.aiming.beam.removeFromParent();
+            this.aiming = null;
+            this.markPick(null, new Set());
+        }
+    }
+
+    private aiming:{beam:Mesh, from:Vector3, targets:Set<string>} = null;
+
     // A flat glowing ribbon with stripes running along it
     private makeBeam():Mesh{
         const canvas = document.createElement("canvas");
@@ -1195,11 +1522,12 @@ export class Board3D{
             return;
         }
         const step = (now:number)=>{
-            if(!this.drag || !this.drag.beam || this.stopped){
+            const beam = (this.drag && this.drag.beam) || (this.aiming && this.aiming.beam);
+            if(!beam || this.stopped){
                 this.beamFrame = null;
                 return;
             }
-            ((this.drag.beam.material as MeshBasicMaterial).map as Texture).offset.x = -(now / 1000) * BEAM_SPEED;
+            ((beam.material as MeshBasicMaterial).map as Texture).offset.x = -(now / 1000) * BEAM_SPEED;
             this.beamFrame = requestAnimationFrame(step);
         };
         this.beamFrame = requestAnimationFrame(step);
@@ -1332,13 +1660,21 @@ export class Board3D{
         return null;
     }
 
+    // Where a card's zone is on screen, once the server says it is there
+    zoneScreenRect(side:Side, row:Row, index:number):DOMRect{
+        return this.rectAround(this.slotPosition(side, row, index));
+    }
+
     // Where a field card is on screen
     cardScreenRect(side:Side, cardID:string):DOMRect{
         const found = this.fieldCard(side, cardID);
         if(!found){
             return null;
         }
-        const center = this.slotPosition(side, found.row, found.index);
+        return this.rectAround(this.slotPosition(side, found.row, found.index));
+    }
+
+    private rectAround(center:Vector3):DOMRect{
         const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, z]) => this.toScreen(center.clone().add(new Vector3(x * SLOT / 2, 0, z * SLOT / 2))));
         const xs = corners.map(c => c.x), ys = corners.map(c => c.y);
         return new DOMRect(Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
@@ -1769,7 +2105,7 @@ export class Board3D{
         if(!found || found.card.look !== "back" || !isKnown(card)){
             return;
         }
-        this.setLook(found.card, {...card, isHidden:false});
+        this.setFace(side, found.card, {...card, isHidden:false});
         await wait(460);
     }
 
@@ -1828,6 +2164,8 @@ export class Board3D{
         const texture = new CanvasTexture(canvas);
         texture.flipY = false;
         texture.encoding = sRGBEncoding;
+        // The board is seen at an angle; this keeps the pictures and numbers sharp
+        texture.anisotropy = 8;
         return texture;
     }
 

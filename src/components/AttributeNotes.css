@@ -1,0 +1,67 @@
+/* What a card's attributes mean, beside or under the card; the mouse goes through */
+.attribute-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 240px;
+    pointer-events: none;
+}
+
+.attribute-notes p {
+    margin: 0;
+    padding: 8px 12px;
+    font-family: var(--font-body);
+    font-size: 14px;
+    line-height: 1.35;
+    text-align: left;
+    color: var(--text);
+    background: rgba(16, 18, 23, 0.94);
+    border: 1px solid rgba(243, 163, 60, 0.45);
+    border-radius: 8px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+}
+
+.attribute-notes strong {
+    display: block;
+    margin-bottom: 2px;
+    font-family: var(--font-display);
+    font-size: 15px;
+    color: var(--accent);
+}
+
+/* Beside a card in a list */
+.attribute-notes-at {
+    position: fixed;
+    z-index: 60;
+    padding: 0 8px;
+    pointer-events: none;
+}
+
+/* Beside the bigger copy of a card in the hand */
+.hand-preview .attribute-notes {
+    position: absolute;
+    top: 0;
+}
+
+.hand-preview.notes-right .attribute-notes {
+    left: calc(100% + 8px);
+}
+
+.hand-preview.notes-left .attribute-notes {
+    right: calc(100% + 8px);
+}
+
+/* Under the card shown on the left of a match, and the card shown in the deck editor */
+.match-inspect .attribute-notes,
+.row-preview .attribute-notes {
+    width: auto;
+    margin-top: 8px;
+}
+
+.match-inspect .attribute-notes {
+    max-width: 300px;
+}
+
+.row-preview .attribute-notes {
+    max-width: 240px;
+}

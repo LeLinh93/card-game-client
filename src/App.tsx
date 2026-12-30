@@ -3,13 +3,17 @@ import {api, Card, Deck, Metadata, UnauthorizedError} from "./api";
 import {Login} from "./screens/Login";
 import {Home, Mode} from "./screens/Home";
 import {Friends} from "./screens/Friends";
+import {Appearance} from "./screens/Appearance";
+import {DEFAULT_LOOK, Look} from "./looks";
 import {InviteDialog} from "./components/InviteDialog";
 import {Friend, FriendLists, Lobby} from "./game/lobby";
 // The 3D engine is big, so it loads when the first match starts
 const Match = lazy(() => import("./screens/Match").then(m => ({default:m.Match})));
 import {DeckEditor} from "./screens/DeckEditor";
+import {Draft} from "./screens/Draft";
+import type {Connection} from "./game/connection";
 import {Tab, TopNav} from "./components/TopNav";
-import {useMenuMusic} from "./menuMusic";
+import {useMusic} from "./music";
 import {MatchLoading} from "./components/MatchLoading";
 
 // What the player gets when logging in, plus the card data loaded right after
@@ -21,6 +25,7 @@ export interface Session{
     activeDeck:string;
     cards:Card[];
     meta:Metadata;
+    look:Look;
 }
 
 export function App(){
@@ -28,7 +33,8 @@ export function App(){
     const [tab, setTab] = useState<Tab>("home");
     const [notice, setNotice] = useState("");
     // The match being played (with the friend, in a friend match); the match takes the whole window
-    const [match, setMatch] = useState<{mode:Mode, friend?:{id:string, name:string}}>(null);
+    // ("draft": the decks are drafted first, and the match goes on with the draft's connection)
+    const [match, setMatch] = useState<{mode:Mode, friend?:{id:string, name:string}, draft?:boolean, connection?:Connection}>(null);
     // The lobby connection while logged in: friends, requests and match invites
     const lobby = useRef<Lobby>(null);
     const [friends, setFriends] = useState<FriendLists>(null);
@@ -36,7 +42,7 @@ export function App(){
     const [friendNotice, setFriendNotice] = useState<{ok:boolean, message:string}>(null);
     // A friend's match invite waiting for an answer, the player's own invite waiting for the friend's,
     // and what became of an invite (declined, couldn't be sent...)
-    const [invite, setInvite] = useState<{id:string, name:string}>(null);
+    const [invite, setInvite] = useState<{id:string, name:string, draft?:boolean}>(null);
     const [inviting, setInvitingState] = useState<{id:string, name:string}>(null);
     const invitingNow = useRef<{id:string, name:string}>(null);
     const setInviting = (value:{id:string, name:string})=>{
@@ -48,13 +54,14 @@ export function App(){
     const invited = useRef(false);
     // Set while a deck has unsaved changes, so the header asks before leaving it
     const unsaved = useRef(false);
-    // The menu music plays after login, but not during a match
-    useMenuMusic(!!session && !match);
+    // The menu music plays after login, also while a match is being found; the battle music in the match
+    const [fighting, setFighting] = useState(false);
+    useMusic(!session ? null : match && fighting ? "battle" : "menu");
 
     async function login(username:string, password:string){
         let answer = await api.login(username, password);
         let [cards, meta] = await Promise.all([api.cardList(), api.metadata()]);
-        setSession({username, token:answer.token, decks:answer.decks || [], activeDeck:answer.activeDeck || "", cards, meta});
+        setSession({username, token:answer.token, decks:answer.decks || [], activeDeck:answer.activeDeck || "", cards, meta, look:answer.look || DEFAULT_LOOK});
         setTab("home");
         setNotice("");
     }
@@ -91,12 +98,12 @@ export function App(){
             }
         });
         // Both agreed: the match opens, and asks the server for the game with this friend
-        l.on("friendMatchStart", (msg:{id:string, name:string})=>{
+        l.on("friendMatchStart", (msg:{id:string, name:string, draft?:boolean})=>{
             unsaved.current = false;
             setInvite(null);
             setInviting(null);
             setInviteNote("");
-            setMatch({mode:"friend", friend:msg});
+            setMatch({mode:"friend", friend:msg, draft:msg.draft});
         });
         return ()=>{
             l.close();
@@ -115,13 +122,13 @@ export function App(){
         setNotice(message);
     }
 
-    function play(mode:Mode, friend?:Friend){
+    function play(mode:Mode, draft:boolean, friend?:Friend){
         if(mode !== "friend"){
-            return setMatch({mode});
+            return setMatch({mode, draft});
         }
         invited.current = true;
         setInviteNote("");
-        lobby.current.inviteFriend(friend.id);
+        lobby.current.inviteFriend(friend.id, draft);
     }
 
     function canLeave(){
@@ -144,13 +151,17 @@ export function App(){
     if(!session){
         return <Login onLogin={login} notice={notice}/>;
     }
+    if(match && match.draft && !match.connection){
+        return <Draft session={session} friend={match.friend} onLeave={()=>{setMatch(null)}}
+                      onMatch={(connection)=>{setMatch(m => m && {...m, connection})}}/>;
+    }
     if(match){
-        return <Suspense fallback={<div style={{position:"relative", height:"100%"}}><MatchLoading/></div>}><Match mode={match.mode} friend={match.friend} token={session.token} onLeave={()=>{setMatch(null)}}/></Suspense>;
+        return <Suspense fallback={<div style={{position:"relative", height:"100%"}}><MatchLoading/></div>}><Match mode={match.mode} friend={match.friend} connection={match.connection} token={session.token} onStart={()=>{setFighting(true)}} onLeave={()=>{setMatch(null); setFighting(false)}}/></Suspense>;
     }
     const requests = friends ? friends.requests.length : 0;
     return(
         <div className="app-shell">
-            <TopNav tab={tab} username={session.username}
+            <TopNav tab={tab} username={session.username} avatar={session.look.avatar}
                     alerts={requests > 0 ? {friends:requests === 1 ? "1 friend request" : requests + " friend requests"} : undefined}
                     onTab={(t)=>{if(canLeave()){setTab(t)}}}
                     onLogout={()=>{if(canLeave()){logout()}}}/>
@@ -158,6 +169,11 @@ export function App(){
                 {tab === "decks" ? (
                     <DeckEditor session={session} onChange={setSession} withToken={withToken}
                                 onUnsaved={(value)=>{unsaved.current = value}}/>
+                ) : tab === "appearance" ? (
+                    <Appearance look={session.look} onSave={async (look)=>{
+                        const saved = await withToken(token => api.saveLook(token, look));
+                        setSession(s => s && {...s, look:saved});
+                    }}/>
                 ) : tab === "friends" ? (
                     <Friends lists={friends} notice={friendNotice}
                              onAdd={(name)=>{setFriendNotice(null); lobby.current.addFriend(name)}}

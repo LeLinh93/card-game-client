@@ -1,0 +1,140 @@
+.draft-page {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+.draft-over {
+    align-items: center;
+    justify-content: center;
+}
+
+.draft-message {
+    padding: 28px 32px;
+    border-radius: 12px;
+    text-align: center;
+}
+
+.draft-message p {
+    margin: 0 0 18px;
+    font-size: 18px;
+}
+
+.draft-head {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 20px;
+    background: rgba(8, 10, 13, 0.75);
+    border-bottom: 1px solid var(--panel-border);
+}
+
+.draft-head h1 {
+    margin: 0;
+    font-size: 24px;
+    font-family: var(--font-display);
+}
+
+.draft-head p {
+    margin: 2px 0 0;
+    color: var(--muted);
+    font-size: 14px;
+}
+
+.draft-clock {
+    font-family: var(--font-display);
+    font-size: 34px;
+    font-variant-numeric: tabular-nums;
+}
+
+.draft-clock.low {
+    color: var(--danger);
+}
+
+.draft-opponent {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 14px;
+    color: var(--muted);
+    font-size: 14px;
+}
+
+.draft-away {
+    color: var(--danger);
+}
+
+.draft-body {
+    flex: 1;
+    min-height: 0;
+}
+
+/* The scrollbar's room is always kept, so it can't change the size the cards are fitted to */
+.draft-offer {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+}
+
+.draft-cards {
+    margin: auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.draft-card {
+    padding: 0;
+    border: none;
+    border-radius: 12px;
+    background: transparent;
+    transition: transform 0.12s, box-shadow 0.12s, filter 0.12s;
+    animation: draft-deal 0.3s ease-out backwards;
+}
+
+.draft-card:hover:not(:disabled) {
+    transform: translateY(-4px);
+}
+
+.draft-card.picked {
+    box-shadow: 0 0 0 3px var(--accent), 0 0 24px 4px var(--accent-glow);
+}
+
+@keyframes draft-deal {
+    from {
+        opacity: 0;
+        transform: translateY(24px);
+    }
+}
+
+.draft-wild {
+    flex: 0 0 auto;
+}
+
+.draft-backs {
+    padding-top: 0;
+    font-weight: normal;
+    font-size: 14px;
+    color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .draft-card {
+        animation: none;
+    }
+}
+
+@media (max-width: 800px) {
+    .draft-head {
+        grid-template-columns: 1fr auto;
+    }
+
+    .draft-opponent {
+        grid-column: 1 / -1;
+        justify-content: space-between;
+    }
+}

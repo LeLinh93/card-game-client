@@ -4,7 +4,7 @@
     overflow: hidden;
 }
 
-/* public/image/login.png fills the screen; the edges are cut off on other shapes than 16:9 */
+/* public/image/login.jpg fills the screen; the edges are cut off on other shapes than 16:9 */
 .login-background {
     position: absolute;
     inset: 0;

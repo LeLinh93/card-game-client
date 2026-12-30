@@ -10,6 +10,10 @@ import ability from "../img/frame/ability.png";
 
 const FRAMES:Record<string, string> = {unit, spell, structure, trap, equip, ability};
 
+export function frameOf(type:string):string{
+    return FRAMES[type] || spell;
+}
+
 // Card types with attack, defense and health
 export const HAS_STATS = ["unit", "structure", "equip"];
 
@@ -34,7 +38,7 @@ export function CardView(props:{card:CardFace, scale?:number, negated?:boolean})
     return(
         <div className="card-scale" style={{zoom:props.scale || 1}}>
             <div className="card-rep-holder">
-                <img className="card-rep" src={FRAMES[card.type] || spell} alt=""/>
+                <img className="card-rep" src={frameOf(card.type)} alt=""/>
                 <img className="card-image" src={imageUrl(card.imagePath)} alt=""/>
                 <CardName name={card.name}/>
                 <span className="card-header">{card.header}</span>

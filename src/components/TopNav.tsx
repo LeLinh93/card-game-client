@@ -1,13 +1,14 @@
 import "./TopNav.css";
+import {avatarImage} from "../looks";
 
-export type Tab = "home" | "decks" | "friends";
+export type Tab = "home" | "decks" | "appearance" | "friends";
 
-const TABS:{tab:Tab, label:string}[] = [{tab:"home", label:"Home"}, {tab:"decks", label:"Decks"}, {tab:"friends", label:"Friends"}];
+const TABS:{tab:Tab, label:string}[] = [{tab:"home", label:"Home"}, {tab:"decks", label:"Decks"}, {tab:"appearance", label:"Appearance"}, {tab:"friends", label:"Friends"}];
 
 // The header menu on every page after login, like card-website's: the tabs on the left,
 // the player and the log out button on the right. alerts: tabs with something waiting for the
 // player (friend requests), marked with a red "!"
-export function TopNav(props:{tab:Tab, username:string, alerts?:Partial<Record<Tab, string>>, onTab:(tab:Tab)=>void, onLogout:()=>void}){
+export function TopNav(props:{tab:Tab, username:string, avatar:string, alerts?:Partial<Record<Tab, string>>, onTab:(tab:Tab)=>void, onLogout:()=>void}){
     return(
         <nav className="topnav">
             {TABS.map(({tab, label})=>(
@@ -19,6 +20,7 @@ export function TopNav(props:{tab:Tab, username:string, alerts?:Partial<Record<T
                 </button>
             ))}
             <div className="topnav-right">
+                <img className="topnav-avatar" src={avatarImage(props.avatar)} alt=""/>
                 <span className="topnav-user">{props.username}</span>
                 <button className="logout-button" title="Log out" aria-label="Log out" onClick={props.onLogout}>
                     <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2"

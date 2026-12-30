@@ -1,3 +1,4 @@
+import {Look} from "../looks";
 // What card-server sends during a match (src/core/game/card.ts, player.ts and socketConenction.ts)
 
 // A card in play. The opponent's face-down cards (their hand, their face-down backline) come with
@@ -10,6 +11,8 @@ export interface GameCard{
     // The least it can cost now: less than "resources" for a Blood Offering card with units to offer.
     // An older server doesn't send it.
     minResources?:number;
+    // A Starlit card: one Starlight counter can be spent on it now, to pay minResources
+    canSpendCounter?:boolean;
     description:string;
     header:string;
     attack:number;
@@ -21,6 +24,10 @@ export interface GameCard{
     isHidden:boolean;
     isAttack:boolean;
     activeLeft:number[];
+    // Each Active skill's text, and whether it can be used now, and the counters on the card by name.
+    // An older server doesn't send them.
+    actives?:{text:string, ready:boolean}[];
+    counters?:{[name:string]:number};
     summonSick:boolean;
     hero?:boolean;
     buffs:{name:string, source:string, [key:string]:any}[];
@@ -48,6 +55,8 @@ export interface PlayerState{
     graveyard:GameCard[];
     // Banished cards, sacrificed ones too (the opponent's hidden). An older server doesn't send it.
     banish?:GameCard[];
+    // The avatar and card back the player chose. An older server doesn't send it.
+    look?:Look;
 }
 
 // Every game message carries "order", the server's count of actions; they arrive in that order
@@ -75,9 +84,14 @@ export function canAttack(card:GameCard):boolean{
 }
 
 // A face-up card can use its Active skill while it has uses left this turn and wasn't just summoned
-// (the server checks the cost)
+// and its cost can be paid (an older server doesn't tell that)
 export function canUseActive(card:GameCard):boolean{
-    return !!card && !card.isHidden && !card.summonSick && (card.activeLeft || [])[0] > 0;
+    return !!card && !card.isHidden && !card.summonSick && (card.actives ? card.actives.some(a => a.ready) : (card.activeLeft || [])[0] > 0);
+}
+
+// "2 Starlight counters", or "" without any
+export function countersText(card:GameCard):string{
+    return Object.entries((card && card.counters) || {}).map(([name, n]) => n + " " + name + (n === 1 ? " counter" : " counters")).join(", ");
 }
 
 // The turns a stunned card still can't attack or use Active skills (0: it isn't stunned)
@@ -106,6 +120,10 @@ export interface SelectionMessage{
     required?:string[];
     cancel?:boolean;
     where?:string;
+    // The card whose skill it is. Older servers don't send it.
+    source?:string;
+    // A yes or no question: yes is picking its only card
+    confirm?:boolean;
     order:number;
 }
 

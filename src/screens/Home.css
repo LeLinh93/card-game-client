@@ -5,7 +5,7 @@
     overflow: hidden;
 }
 
-/* public/image/menu.png, then menu_loop2.mp4 over it, fill the screen; the Play panel slides over them */
+/* public/image/menu.jpg, then menu-loop3.mp4 over it, fill the screen; the Play panel slides over them */
 .home-background {
     position: absolute;
     inset: 0;
@@ -268,4 +268,40 @@
     .play-dock {
         padding: 0 16px 16px;
     }
+}
+
+/* Against people: with the player's own deck, or a drafted one */
+.play-decks {
+    padding: 14px 24px 0;
+}
+
+.play-decks h3 {
+    margin: 0 0 8px;
+    font-size: 13px;
+    font-weight: normal;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.play-decks p {
+    margin: 10px 0 0;
+    color: var(--muted);
+    font-size: 14px;
+}
+
+.play-deck-choice {
+    display: flex;
+    gap: 8px;
+}
+
+.play-deck-choice button {
+    flex: 1;
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--panel-border);
+}
+
+.play-deck-choice button.selected {
+    border-color: var(--accent);
+    background: linear-gradient(90deg, rgba(240, 150, 50, 0.28), rgba(240, 150, 50, 0.05));
 }

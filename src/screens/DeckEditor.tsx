@@ -2,8 +2,10 @@ import {useEffect, useMemo, useState} from "react";
 import "./DeckEditor.css";
 import {api, Card, Deck} from "../api";
 import {Session} from "../App";
+import {CardBrowser} from "../components/CardBrowser";
 import {CardView} from "../components/CardView";
-import {addToBacklineProblem, addToDeckProblem, BACKLINE_SIZE, byCostThenName, copies, deckProblems, fitsBackline, isToken, MAX_COPIES} from "../deckRules";
+import {AttributeNotes} from "../components/AttributeNotes";
+import {addToBacklineProblem, addToDeckProblem, BACKLINE_SIZE, byCostThenName, copies, deckProblems, isToken, MAX_COPIES} from "../deckRules";
 import addIcon from "../img/ui/add.png";
 import unitBar from "../img/deck/unit.png";
 import spellBar from "../img/deck/spell.png";
@@ -103,38 +105,16 @@ function DeckList(props:Props & {onOpen:(deck:Deck)=>void}){
 
 //one deck------------------------------------------------------------------------------------
 
-interface Filters{
-    type:string;
-    faction:string;
-    class:string;
-    name:string;
-    min:string;
-    max:string;
-}
-
-const NO_FILTER:Filters = {type:"", faction:"", class:"", name:"", min:"", max:""};
-
-function matches(card:Card, f:Filters):boolean{
-    return (!f.type || card.type === f.type)
-        && (!f.faction || card.faction === f.faction)
-        && (!f.class || card.class === f.class)
-        && (!f.name || card.name.toLowerCase().includes(f.name.toLowerCase()))
-        && (f.min === "" || card.resources >= parseInt(f.min, 10))
-        && (f.max === "" || card.resources <= parseInt(f.max, 10));
-}
-
 function EditDeck(props:Props & {deck:Deck, onClose:()=>void}){
     const {session} = props;
     const meta = session.meta;
     const [draft, setDraft] = useState<Deck>(props.deck);
-    const [filters, setFilters] = useState<Filters>(NO_FILTER);
     const [showBackline, setShowBackline] = useState(true);
     const [preview, setPreview] = useState<Card>(null);
     const [message, setMessage] = useState({text:"", error:false});
     const [busy, setBusy] = useState(false);
 
     const cardsByID = useMemo(()=>new Map(session.cards.map(c => [c._id, c])), [session.cards]);
-    const shown = session.cards.filter(c => matches(c, filters));
     const saved = session.decks.find(d => d._id === draft._id) || props.deck;
     const changed = JSON.stringify(saved) !== JSON.stringify(draft);
     const {onUnsaved} = props;
@@ -144,7 +124,6 @@ function EditDeck(props:Props & {deck:Deck, onClose:()=>void}){
     }, [changed, onUnsaved]);
 
     const say = (text:string, error = false)=>{setMessage({text, error})};
-    const setFilter = (key:keyof Filters, value:string)=>{setFilters({...filters, [key]:value})};
 
     // Unity: left click puts the card in the deck, right click in the backline
     function add(card:Card, where:"deck" | "backline"){
@@ -191,39 +170,10 @@ function EditDeck(props:Props & {deck:Deck, onClose:()=>void}){
 
     return(
         <div className="editor-page">
-            <section className="editor-cards">
-                <div className="filter-bar">
-                    <input type="text" placeholder="Search..." aria-label="Search by name" value={filters.name}
-                           onChange={(e)=>{setFilter("name", e.target.value)}}/>
-                    <FilterSelect label="types" value={filters.type} options={meta.types} onChange={(v)=>{setFilter("type", v)}}/>
-                    <FilterSelect label="factions" value={filters.faction} options={meta.factions} onChange={(v)=>{setFilter("faction", v)}}/>
-                    <FilterSelect label="classes" value={filters.class} options={meta.classes} onChange={(v)=>{setFilter("class", v)}}/>
-                    <span className="cost-range">
-                        Cost
-                        <input type="number" min={0} placeholder="min" aria-label="Cost min" value={filters.min} onChange={(e)=>{setFilter("min", e.target.value)}}/>
-                        –
-                        <input type="number" min={0} placeholder="max" aria-label="Cost max" value={filters.max} onChange={(e)=>{setFilter("max", e.target.value)}}/>
-                    </span>
-                    {JSON.stringify(filters) !== JSON.stringify(NO_FILTER) ? <button onClick={()=>{setFilters(NO_FILTER)}}>Reset</button> : null}
-                    <span className="filter-hint">Click: add to deck · Right click: add to backline</span>
-                </div>
-                <div className="card-grid">
-                    {shown.map((card)=>{
-                        let count = copies(draft, card._id);
-                        let token = isToken(card);
-                        return(
-                            <div key={card._id} className={token ? "card-tile is-token" : "card-tile"}
-                                 title={token ? "Tokens can't be put in a deck" : fitsBackline(card) ? "Click: deck · Right click: backline" : "Click: add to deck"}
-                                 onClick={()=>{add(card, "deck")}}
-                                 onContextMenu={(e)=>{e.preventDefault(); add(card, "backline")}}>
-                                <CardView card={card} scale={0.5}/>
-                                {count > 0 ? <span className="card-count">{count}/{MAX_COPIES}</span> : null}
-                            </div>
-                        )
-                    })}
-                    {shown.length === 0 ? <p className="card-empty">No cards match the filter.</p> : null}
-                </div>
-            </section>
+            <CardBrowser cards={session.cards} meta={meta} hint="Click: add to deck · Right click: add to backline"
+                         badge={(card)=>{const count = copies(draft, card._id); return count > 0 ? count + "/" + MAX_COPIES : ""}}
+                         blocked={(card)=>isToken(card) ? "Tokens can't be put in a deck" : ""}
+                         onClick={(card)=>{add(card, "deck")}} onRightClick={(card)=>{add(card, "backline")}}/>
 
             <aside className="editor-panel panel">
                 <input className="deck-name-input" type="text" aria-label="Deck name" maxLength={40}
@@ -259,7 +209,7 @@ function EditDeck(props:Props & {deck:Deck, onClose:()=>void}){
                 </div>
             </aside>
 
-            {preview ? <div className="row-preview"><CardView card={preview} scale={0.6}/></div> : null}
+            {preview ? <div className="row-preview"><CardView card={preview} scale={0.6}/><AttributeNotes attributes={preview.attribute}/></div> : null}
         </div>
     )
 }
@@ -270,7 +220,7 @@ interface Row{
     amount:number;
 }
 
-function groupRows(ids:string[], cardsByID:Map<string, Card>):Row[]{
+export function groupRows(ids:string[], cardsByID:Map<string, Card>):Row[]{
     let rows:Row[] = [];
     ids.forEach((id)=>{
         let row = rows.find(r => r.id === id);
@@ -286,26 +236,16 @@ function groupRows(ids:string[], cardsByID:Map<string, Card>):Row[]{
 }
 
 // One line of the deck list (the Unity deckcard prefab): cost on the flag, name, copies in the circle
-function DeckRow(props:{row:Row, onRemove:()=>void, onPreview:(card:Card)=>void}){
+export function DeckRow(props:{row:Row, title?:string, onRemove:()=>void, onPreview:(card:Card)=>void}){
     const card = props.row.card;
     return(
         <button className="deck-row" style={{backgroundImage:"url(" + (card ? BARS[card.type] || spellBar : spellBar) + ")"}}
-                title="Click to take one out" onClick={()=>{props.onPreview(null); props.onRemove()}}
+                title={props.title === undefined ? "Click to take one out" : props.title} onClick={()=>{props.onPreview(null); props.onRemove()}}
                 onMouseEnter={()=>{props.onPreview(card || null)}} onMouseLeave={()=>{props.onPreview(null)}}
                 onFocus={()=>{props.onPreview(card || null)}} onBlur={()=>{props.onPreview(null)}}>
             <span className="row-cost">{card ? card.resources : "?"}</span>
             <span className="row-name">{card ? card.name : "Unknown card"}</span>
             <span className="row-amount">{props.row.amount}</span>
         </button>
-    )
-}
-
-function FilterSelect(props:{label:string, value:string, options:string[], onChange:(v:string)=>void}){
-    return(
-        <select className={props.value ? "filter-select on" : "filter-select"} aria-label={props.label}
-                value={props.value} onChange={(e)=>{props.onChange(e.target.value)}}>
-            <option value="">{"All " + props.label}</option>
-            {(props.options || []).map(o => <option key={o} value={o}>{o}</option>)}
-        </select>
     )
 }
