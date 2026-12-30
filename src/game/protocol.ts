@@ -124,6 +124,10 @@ export interface SelectionMessage{
     source?:string;
     // A yes or no question: yes is picking its only card
     confirm?:boolean;
+    // The question whether to activate a trap: the card that set it off, and what it did
+    trap?:{trigger:GameCard, reason:string};
+    // Choices for the skill of its only card, like how many cards to send: the answer is a choice's id
+    choices?:{id:string, text:string, note:string}[];
     order:number;
 }
 

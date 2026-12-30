@@ -19,6 +19,7 @@ export interface Card{
     resources:number;
     faction:string;
     class?:string;
+    race?:string;
     hero?:boolean;
     description:string;
     header:string;
@@ -33,6 +34,8 @@ export interface Metadata{
     types:string[];
     factions:string[];
     classes:string[];
+    // An older server doesn't send them
+    races?:string[];
     maxDeckSize:number;
     minDeckSize:number;
 }

@@ -57,7 +57,7 @@ function cached(key:string, draw:()=>Promise<HTMLCanvasElement>):Promise<HTMLCan
 // The stats are part of the key, so a changed card is drawn again.
 // sharp: how many pixels for each of the template's (2 for a card shown big)
 export function cardCanvas(card:CardFace, sharp = 1):Promise<HTMLCanvasElement>{
-    const key = JSON.stringify([card.name, card.type, card.imagePath, card.resources, card.attack, card.defense, card.health, card.description, card.header, sharp]);
+    const key = JSON.stringify([card.name, card.type, card.imagePath, card.resources, card.attack, card.defense, card.health, card.description, card.header, !!card.hero, sharp]);
     return cached(key, ()=>draw(card, sharp));
 }
 

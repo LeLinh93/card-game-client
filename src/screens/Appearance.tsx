@@ -67,7 +67,7 @@ export function Appearance(props:{look:Look, onSave:(look:Look)=>Promise<void>})
             </section>
             <section className="appearance-box panel">
                 <h2>Summon scenes</h2>
-                <p className="appearance-about">For both players' heroes and the Flying Fortress, on this device. A click skips a scene.</p>
+                <p className="appearance-about">For both players, on this device. A click skips a scene.</p>
                 <div className="appearance-scenes" role="radiogroup" aria-label="Summon scenes">
                     {SCENE_CHOICES.map(c => (
                         <button key={c.id} role="radio" aria-checked={scenes === c.id} className={scenes === c.id ? "look-choice selected" : "look-choice"}

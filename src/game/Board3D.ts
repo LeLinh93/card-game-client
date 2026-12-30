@@ -730,12 +730,14 @@ export class Board3D{
         g.arc(64, 64, 58, 0, Math.PI * 2);
         g.fill();
         g.lineWidth = 5;
-        g.strokeStyle = "rgba(255, 210, 122, 0.85)";
+        // Red while the deck lasts two more turns or less: an empty deck loses the match
+        const low = counter.value <= 4;
+        g.strokeStyle = low ? "rgba(255, 70, 60, 0.95)" : "rgba(255, 210, 122, 0.85)";
         g.stroke();
         g.font = "bold " + (counter.value >= 100 ? 48 : 62) + "px GWENT, Georgia, serif";
         g.textAlign = "center";
         g.textBaseline = "middle";
-        g.fillStyle = "#fff";
+        g.fillStyle = low ? "#ff8a7d" : "#fff";
         g.fillText(String(counter.value), 64, 68);
         counter.texture.needsUpdate = true;
     }
@@ -1663,6 +1665,12 @@ export class Board3D{
     // Where a card's zone is on screen, once the server says it is there
     zoneScreenRect(side:Side, row:Row, index:number):DOMRect{
         return this.rectAround(this.slotPosition(side, row, index));
+    }
+
+    // The strip between the two front rows, where no card ever is
+    middleStrip():{y:number, height:number}{
+        const top = this.zoneScreenRect("opponent", "front", 2).bottom, bottom = this.zoneScreenRect("player", "front", 2).top;
+        return {y:(top + bottom) / 2, height:Math.max(0, bottom - top)};
     }
 
     // Where a field card is on screen

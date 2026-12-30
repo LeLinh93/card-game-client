@@ -1,0 +1,103 @@
+/* "Activate your trap?" in the middle of the match (on CardPicker's backdrop) */
+.trap-prompt {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    box-sizing: border-box;
+    max-width: calc(100% - 32px);
+    max-height: calc(100% - 32px);
+    overflow: auto;
+    padding: 20px 28px 22px;
+    border: 1px solid #c79bff;
+    border-radius: 14px;
+    box-shadow: 0 0 40px rgba(160, 90, 255, 0.45);
+    outline: none;
+    animation: trap-in 0.18s ease-out;
+}
+
+.trap-prompt p,
+.trap-prompt h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    text-align: center;
+}
+
+.trap-reason {
+    font-size: 18px;
+    color: var(--muted);
+}
+
+.trap-prompt h2 {
+    font-size: 24px;
+    font-weight: normal;
+}
+
+.trap-cards {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+}
+
+.trap-own {
+    border-radius: 10px;
+    box-shadow: 0 0 26px rgba(180, 110, 255, 0.55);
+}
+
+.trap-arrow {
+    font-size: 30px;
+    color: #c79bff;
+}
+
+.trap-buttons {
+    display: flex;
+    gap: 14px;
+}
+
+.trap-buttons button {
+    min-width: 130px;
+    font-size: 17px;
+}
+
+.trap-time {
+    width: 100%;
+    height: 5px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.12);
+    border-radius: 3px;
+}
+
+.trap-time span {
+    display: block;
+    height: 100%;
+    background: #c79bff;
+    transform-origin: left;
+    animation: trap-time linear forwards;
+}
+
+@keyframes trap-time {
+    to { transform: scaleX(0); }
+}
+
+@keyframes trap-in {
+    from { opacity: 0; transform: scale(0.94); }
+}
+
+/* A card's choices (ChoicePrompt) */
+.choice-prompt .trap-buttons {
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.trap-buttons .choice {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+}
+
+.choice-note {
+    font-size: 14px;
+    color: #ffd27a;
+}

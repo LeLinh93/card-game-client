@@ -181,7 +181,11 @@ export function App(){
                              onDecline={(id)=>{lobby.current.declineFriend(id)}}/>
                 ) : (
                     <Home session={session} friends={friends ? friends.friends : null}
-                          onDecks={()=>{setTab("decks")}} onFriends={()=>{setTab("friends")}} onPlay={play}/>
+                          onDecks={()=>{setTab("decks")}} onFriends={()=>{setTab("friends")}} onPlay={play}
+                          onDeck={async (deck)=>{
+                              const answer = await withToken(token => api.activeDeck(token, deck._id));
+                              setSession(s => s && {...s, activeDeck:answer.activeDeck});
+                          }}/>
                 )}
             </main>
             <InviteDialog invite={invite} inviting={inviting} note={inviteNote}

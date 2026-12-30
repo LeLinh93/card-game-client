@@ -47,13 +47,23 @@
     position: absolute;
     left: 95px;
     width: 279px;
-    top: 29px;
+    top: 28px;
     font-size: 22px;
     line-height: 22px;
     z-index: 5;
     text-align: right;
     white-space: nowrap;
     color: white;
+}
+
+/* A hero's crown, on the left of the top banner, its middle level with the letters */
+.card-crown{
+    position: absolute;
+    left: 92px;
+    top: 25px;
+    width: 27px;
+    height: 25px;
+    z-index: 6;
 }
 
 /* Centered on the flag */
@@ -99,7 +109,7 @@
 
 .card-description{
     position: absolute;
-    width: 360px;
+    width: 350px;
     top: 455px;
     left: 25px;
     font-size: 20px;
@@ -108,6 +118,14 @@
     color: black;
     white-space: pre-wrap;
     -webkit-text-stroke-width: 0px;
+    /* Down to the frame's bottom edge; a longer text gets a smaller font (CardDescription) */
+    height: 228px;
+    overflow: hidden;
+}
+
+/* Down to the box with attack, defense and health */
+.card-description.with-stats{
+    height: 190px;
 }
 
 /* The attribute line and each skill; a little gap between them, none inside a wrapped skill */
@@ -116,7 +134,7 @@
 }
 
 .card-description-line + .card-description-line{
-    margin-top: 8px;
+    margin-top: 0.4em;
 }
 
 /* A red X over the description of a card whose effects are negated */

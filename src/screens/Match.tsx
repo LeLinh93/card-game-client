@@ -1,3 +1,5 @@
+import {ChoicePrompt} from "../components/ChoicePrompt";
+import {TrapPrompt} from "../components/TrapPrompt";
 import {VolumeControl} from "../components/VolumeControl";
 import {backImage, DEFAULT_LOOK} from "../looks";
 import {PointerEvent, useEffect, useRef, useState} from "react";
@@ -50,6 +52,10 @@ interface Pick{
     source:string;
     // A yes or no question about its only card
     confirm:boolean;
+    // Whether to activate a trap (its only card), shown in the middle of the screen
+    trap:SelectionMessage["trap"];
+    // Choices to pick from instead of cards, shown in the middle too
+    choices:SelectionMessage["choices"];
 }
 
 // One card on the field: it is targeted with an arrow, and a click on it is the answer
@@ -185,12 +191,15 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
     const [effect, setEffect] = useState<{card:GameCard, key:number}>(null);
     // A skill is making the player pick cards; the game waits until they confirm
     const [pick, setPick] = useState<Pick>(null);
+    const [opponentDecides, setOpponentDecides] = useState(false);
     // While a spell or ability is aimed: what to target
     const [aimHint, setAimHint] = useState("");
     // Every skill that went off, from the server's log
     const [skillLog, setSkillLog] = useState<SkillLogEntry[]>([]);
     // The match is over: won or lost
     const [result, setResult] = useState<"won" | "lost">(null);
+    // The match ended because a deck ran out
+    const [deckOut, setDeckOut] = useState(false);
     // A skill summons a card: the player chooses a free zone for it, on their field or the opponent's
     const [placing, setPlacing] = useState<{card:GameCard, side:Side, zones:{row:Row, index:number}[]}>(null);
     // The graveyard shown, after clicking its tombstone
@@ -507,7 +516,9 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
                 (["front", "back"] as Row[]).forEach((row)=>{
                     for(let i = 0; i < 5; i++){
                         const free = state && !(row === "front" ? state.frontline : state.backline)[i];
-                        const fits = msg.card.type === "unit" ? row === "front" || (msg.card.attribute || []).indexOf("takecover") >= 0 : row === "back";
+                        // A token takes any free zone; a copy of a normal card summoned as one has no id of its own yet
+                        const anywhere = msg.card.id === "token" || (msg.card.attribute || []).some(a => a === "takecover" || a === "token");
+                        const fits = msg.card.type === "unit" ? row === "front" || anywhere : row === "back";
                         if(free && fits){
                             zones.push({row, index:i});
                         }
@@ -536,9 +547,17 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
                 setActivatable(null);
                 const required = msg.required || [];
                 setPick({cards:msg.selection, amount, min:Math.min(msg.min ?? amount, amount), required, cancel:!!msg.cancel, message:msg.message,
-                    mode:pickMode(msg, player.current, opponent.current), picked:required, source:msg.source || "", confirm:!!msg.confirm});
+                    mode:pickMode(msg, player.current, opponent.current), picked:required, source:msg.source || "", confirm:!!msg.confirm, trap:msg.trap || null, choices:msg.choices || null});
                 pickDone.current = resolve;
             }));
+        });
+        // The game waits for the other player, who may activate a trap
+        c.on("opponentDecides", (msg:{on:boolean})=>{
+            // The card just played or attacking isn't taken back meanwhile
+            if(pending.current){
+                clearTimeout(pending.current.timer);
+            }
+            queue.add(()=>{setOpponentDecides(msg.on)});
         });
         c.on("actionFail", (msg:{action:string, cardID:string})=>{
             queue.add(()=>{
@@ -574,9 +593,10 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
                 });
             });
         });
-        c.on("endGameMessage", (msg:{isTurn:boolean})=>{
+        c.on("endGameMessage", (msg:{isTurn:boolean, reason?:string})=>{
             queue.add(()=>{
                 setResult(msg.isTurn ? "won" : "lost");
+                setDeckOut(msg.reason === "deck");
                 setPick(null);
                 setBuilding(null);
                 setSpending(null);
@@ -797,6 +817,26 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
         return ()=>{window.removeEventListener("pointermove", move)};
     }, []);
 
+    // Messages about picking sit between the two front rows, where they cover no card (see .match-pick)
+    const root = useRef<HTMLDivElement>(null);
+    useEffect(()=>{
+        if(!loaded.scene){
+            return;
+        }
+        const place = ()=>{
+            const strip = board.current?.middleStrip();
+            if(strip && root.current){
+                root.current.style.setProperty("--pick-y", strip.y - root.current.getBoundingClientRect().top + "px");
+                root.current.style.setProperty("--pick-h", strip.height + "px");
+            }
+        };
+        // The board fits itself to the new size first
+        const later = ()=>{requestAnimationFrame(place)};
+        place();
+        window.addEventListener("resize", later);
+        return ()=>{window.removeEventListener("resize", later)};
+    }, [loaded.scene, loaded.started]);
+
     // Targets the card under the pointer, if the skill can
     function aimPick(x:number, y:number){
         const hit = fieldCardAt(x, y);
@@ -997,7 +1037,7 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
     const loading = (!!waiting || loadingShown) && !error && !result;
 
     return(
-        <div className="match-page" data-mode={props.mode}>
+        <div className="match-page" data-mode={props.mode} ref={root}>
             <div className="match-scene" ref={mount} onPointerMove={inspect} onPointerDown={startAttack}
                  onPointerUp={(e)=>{
                      // The arrow can also be dragged and let go over the target
@@ -1051,7 +1091,7 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
                 </div>
             ) : null}
             {building ? (
-                <div className="match-pick" role="dialog" aria-label={"Play " + building.card.name}>
+                <div className="match-pick match-question" role="dialog" aria-label={"Play " + building.card.name}>
                     <span>{building.card.name}</span>
                     <button className="primary" onClick={()=>{chooseBuild("buildMachine")}}>Start building (pay {building.card.construction.price})</button>
                     <button onClick={()=>{chooseBuild("summonBack")}}>Play finished (pay {building.card.resources})</button>
@@ -1059,22 +1099,30 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
                 </div>
             ) : null}
             {spending ? (
-                <div className="match-pick" role="dialog" aria-label={"Play " + spending.card.name}>
+                <div className="match-pick match-question" role="dialog" aria-label={"Play " + spending.card.name}>
                     <span>{spending.card.name}</span>
                     <button className="primary" disabled={player.current.resources < spending.card.minResources} onClick={()=>{chooseSpend(true)}}>Spend 1 Starlight counter (pay {spending.card.minResources})</button>
                     <button disabled={player.current.resources < spending.card.resources} onClick={()=>{chooseSpend(false)}}>Keep it (pay {spending.card.resources})</button>
                     <button onClick={()=>{chooseSpend(null)}}>Cancel</button>
                 </div>
             ) : null}
-            {pick && pick.confirm ? (
-                <div className="match-pick" role="dialog" aria-label={pick.message}>
+            {opponentDecides && !result && !error ? <div className="match-pick match-aim-hint" role="status">Your opponent is deciding…</div> : null}
+            {pick && pick.trap ? (
+                <TrapPrompt key={pick.source} trap={pick.cards[0]} trigger={pick.trap.trigger} reason={pick.trap.reason}
+                            onAnswer={(use)=>{answerPick({selection:use ? pick.cards[0].id : ""})}}/>
+            ) : null}
+            {pick && pick.confirm && !pick.trap ? (
+                <div className="match-pick match-question" role="dialog" aria-label={pick.message}>
                     <span>{pick.message}</span>
                     <button className="primary" onClick={()=>{answerPick({selection:pick.cards[0].id})}}>Yes</button>
                     <button onClick={()=>{answerPick({selection:""})}}>No</button>
                 </div>
             ) : null}
-            {pick && !pick.confirm && pick.mode !== "list" ? (
-                <div className="match-pick" role="dialog" aria-label={pick.message}>
+            {pick && pick.choices ? (
+                <ChoicePrompt card={pick.cards[0]} question={pick.message} choices={pick.choices} onAnswer={(id)=>{answerPick({selection:id})}}/>
+            ) : null}
+            {pick && !pick.confirm && !pick.choices && pick.mode !== "list" ? (
+                <div className={isAim(pick) ? "match-pick match-pick-aim" : "match-pick"} role="dialog" aria-label={pick.message}>
                     <span>{pick.message}</span>
                     {isAim(pick) ? null : <button className="primary" disabled={pick.picked.length < pick.min} onClick={confirmPick}>
                         Confirm ({pick.picked.length}/{pick.amount})
@@ -1082,7 +1130,7 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
                     {pick.cancel ? <button onClick={()=>{answerPick({selection:"", cancel:true})}}>Cancel</button> : null}
                 </div>
             ) : null}
-            {pick && !pick.confirm && pick.mode === "list" ? (
+            {pick && !pick.confirm && !pick.choices && pick.mode === "list" ? (
                 <CardPicker message={pick.message} cards={pick.cards} picked={pick.picked} amount={pick.amount} min={pick.min} onToggle={togglePick} onConfirm={confirmPick}/>
             ) : null}
             {graveyard ? (
@@ -1106,6 +1154,7 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
                     {result ? (
                         <div className="match-result-box panel">
                             <span className={"match-result-text " + result}>{result === "won" ? "Victory" : "Defeat"}</span>
+                            {deckOut ? <span className="match-result-reason">{result === "won" ? "Your opponent's deck is empty." : "Your deck is empty."}</span> : null}
                             <button className="primary" onClick={props.onLeave}>Back to menu</button>
                         </div>
                     ) : <span className="error">{error}</span>}

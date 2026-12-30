@@ -174,18 +174,20 @@
 }
 
 /* What a skill asks the player to pick on the field or in their hand, with the Confirm button */
+/* A thin bar between the two front rows (--pick-y, see Match.tsx), so it covers no card */
 .match-pick {
     position: absolute;
-    top: 64px;
+    top: var(--pick-y, 50%);
     left: 50%;
     z-index: 8;
     display: flex;
     align-items: center;
     gap: 16px;
-    transform: translateX(-50%);
-    padding: 10px 12px 10px 20px;
+    transform: translate(-50%, -50%);
+    padding: 4px 8px 4px 18px;
     font-family: var(--font-display);
-    font-size: 19px;
+    font-size: 18px;
+    line-height: 1.25;
     background: var(--panel);
     border: 1px solid #ffcf8a;
     border-radius: 12px;
@@ -193,9 +195,30 @@
     /* A long message wraps, so its buttons stay on screen */
     width: max-content;
     max-width: calc(100% - 32px);
+    animation: pick-in 0.9s ease-out;
+}
+
+/* It flashes once, so it is seen */
+@keyframes pick-in {
+    0% { box-shadow: 0 0 60px 12px rgba(255, 190, 90, 0.95); }
+}
+
+.match-pick-aim {
+    padding: 6px 20px;
+    pointer-events: none;
+}
+
+/* A longer question: its text takes two small lines, so the bar still fits between the rows, and
+   between the End Turn button and the resources */
+.match-question {
+    gap: 12px;
+    max-width: min(760px, calc(100% - 32px));
+    font-size: clamp(13px, calc(var(--pick-h, 42px) * 0.36), 18px);
+    line-height: 1.12;
 }
 
 .match-pick button {
+    padding: 4px 14px;
     font-family: var(--font-body);
     font-size: 15px;
     flex-shrink: 0;
@@ -203,14 +226,14 @@
 
 @media (max-width: 700px) {
     .match-pick {
-        top: 60px;
         font-size: 15px;
     }
 }
 
 /* What an aimed spell or ability can target, while its line is dragged */
 .match-aim-hint {
-    padding: 10px 22px;
+    animation: none;
+    padding: 6px 20px;
     color: #bfefff;
     border-color: #7fdcff;
     box-shadow: 0 0 24px rgba(110, 210, 255, 0.4);
@@ -246,6 +269,11 @@
 
 .match-result-text.lost {
     color: #ff8a7a;
+}
+
+.match-result-reason {
+    font-size: 18px;
+    color: var(--muted);
 }
 
 /* What a field card's band means: stunned, or still being built */

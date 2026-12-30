@@ -7,17 +7,19 @@ interface Filters{
     type:string;
     faction:string;
     class:string;
+    race:string;
     name:string;
     min:string;
     max:string;
 }
 
-const NO_FILTER:Filters = {type:"", faction:"", class:"", name:"", min:"", max:""};
+const NO_FILTER:Filters = {type:"", faction:"", class:"", race:"", name:"", min:"", max:""};
 
 function matches(card:Card, f:Filters):boolean{
     return (!f.type || card.type === f.type)
         && (!f.faction || card.faction === f.faction)
         && (!f.class || card.class === f.class || (card.type === "ability" && card.class === "all"))
+        && (!f.race || card.race === f.race)
         && (!f.name || card.name.toLowerCase().includes(f.name.toLowerCase()))
         && (f.min === "" || card.resources >= parseInt(f.min, 10))
         && (f.max === "" || card.resources <= parseInt(f.max, 10));
@@ -39,6 +41,7 @@ export function CardBrowser(props:{cards:Card[], meta:Metadata, hint:string, bad
                 <FilterSelect label="types" value={filters.type} options={meta.types} onChange={(v)=>{setFilter("type", v)}}/>
                 <FilterSelect label="factions" value={filters.faction} options={meta.factions} onChange={(v)=>{setFilter("faction", v)}}/>
                 <FilterSelect label="classes" value={filters.class} options={meta.classes} onChange={(v)=>{setFilter("class", v)}}/>
+                {meta.races ? <FilterSelect label="races" value={filters.race} options={meta.races} onChange={(v)=>{setFilter("race", v)}}/> : null}
                 <span className="cost-range">
                     Cost
                     <input type="number" min={0} placeholder="min" aria-label="Cost min" value={filters.min} onChange={(e)=>{setFilter("min", e.target.value)}}/>

@@ -1,7 +1,9 @@
-import {useEffect, useState} from "react";
+import {useEffect, useRef, useState} from "react";
 import "./Home.css";
 import {Session} from "../App";
 import {Friend} from "../game/lobby";
+import {Deck} from "../api";
+import {deckProblems} from "../deckRules";
 
 export type Mode = "free" | "bot" | "friend";
 
@@ -14,7 +16,7 @@ const MODES:{mode:Mode, label:string, about:string}[] = [
 // The Home page: the first Play opens the play panel to choose a mode, the second starts the match.
 // Matches against people can be draft matches: the decks are drafted first, so no active deck is needed.
 // A friend match is with an online friend chosen from the list: Play invites them (onPlay with the friend).
-export function Home(props:{session:Session, friends:Friend[], onDecks:()=>void, onFriends:()=>void, onPlay:(mode:Mode, draft:boolean, friend?:Friend)=>void}){
+export function Home(props:{session:Session, friends:Friend[], onDecks:()=>void, onFriends:()=>void, onDeck:(deck:Deck)=>Promise<void>, onPlay:(mode:Mode, draft:boolean, friend?:Friend)=>void}){
     const [open, setOpen] = useState(false);
     const [mode, setMode] = useState<Mode>(null);
     const [draftChosen, setDraftChosen] = useState(false);
@@ -25,6 +27,7 @@ export function Home(props:{session:Session, friends:Friend[], onDecks:()=>void,
     // The chosen friend, while they are still online
     const friend = online.find(f => f.id === friendID) || null;
     const ready = !!mode && (draft || !!active) && (mode !== "friend" || !!friend);
+    const [changingDeck, setChangingDeck] = useState(false);
 
     useEffect(()=>{
         if(!open){
@@ -113,19 +116,97 @@ export function Home(props:{session:Session, friends:Friend[], onDecks:()=>void,
                     <div className="play-deck">
                         {draft ? (
                             <><span className="play-deck-label">Deck</span><span className="play-deck-name">Drafted before the match</span></>
-                        ) : active ? (
-                            <><span className="play-deck-label">Deck</span><span className="play-deck-name">{active.name}</span></>
+                        ) : props.session.decks.length > 0 ? (
+                            <DeckChoice session={props.session} active={active} onDeck={props.onDeck} onBusy={setChangingDeck}/>
                         ) : (
-                            <button className="play-deck-missing" onClick={props.onDecks}>No active deck: choose one</button>
+                            <button className="play-deck-missing" onClick={props.onDecks}>No deck yet: build one</button>
                         )}
                     </div>
                 ) : null}
-                <button className="play-button" disabled={open && !ready}
-                        title={open && !mode ? "Choose a mode" : open && !draft && !active ? "Choose an active deck" : open && !ready ? "Choose an online friend" : undefined}
+                <button className="play-button" disabled={open && (!ready || changingDeck)}
+                        title={open && !mode ? "Choose a mode" : open && !draft && !active ? "Choose a deck" : open && !ready ? "Choose an online friend" : undefined}
                         onClick={play}>
                     Play
                 </button>
             </div>
+        </div>
+    )
+}
+
+// The deck to play with: a click opens the list of the player's decks, choosing one makes it the active deck
+function DeckChoice(props:{session:Session, active:Deck, onDeck:(deck:Deck)=>Promise<void>, onBusy:(busy:boolean)=>void}){
+    const {session, active} = props;
+    const [open, setOpen] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState("");
+    const box = useRef<HTMLDivElement>(null);
+
+    useEffect(()=>{
+        if(!open){
+            return;
+        }
+        box.current.querySelector(".selected")?.scrollIntoView({block:"nearest"});
+        const onKey = (e:KeyboardEvent)=>{
+            // Escape closes only this list, not the play panel under it
+            if(e.key === "Escape"){
+                e.stopPropagation();
+                setOpen(false);
+            }
+        };
+        const onDown = (e:PointerEvent)=>{
+            if(!box.current.contains(e.target as Node)){
+                setOpen(false);
+            }
+        };
+        window.addEventListener("keydown", onKey, true);
+        window.addEventListener("pointerdown", onDown);
+        return ()=>{
+            window.removeEventListener("keydown", onKey, true);
+            window.removeEventListener("pointerdown", onDown);
+        };
+    }, [open]);
+
+    async function choose(deck:Deck){
+        setOpen(false);
+        if(deck === active){
+            return;
+        }
+        setError("");
+        setBusy(true);
+        props.onBusy(true);
+        try{
+            await props.onDeck(deck);
+        }
+        catch(e){
+            setError(e.message);
+        }
+        setBusy(false);
+        props.onBusy(false);
+    }
+
+    return(
+        <div className="deck-choice" ref={box}>
+            {open ? (
+                <div className="deck-choice-list panel" role="listbox" aria-label="Your decks">
+                    {session.decks.map((deck)=>{
+                        const problems = deckProblems(deck, session.meta, session.cards);
+                        return(
+                            <button key={deck._id} role="option" aria-selected={deck === active} disabled={problems.length > 0}
+                                    className={deck === active ? "selected" : ""} onClick={()=>{choose(deck)}}>
+                                <span>{deck.name}</span>
+                                {problems.length > 0 ? <small>{problems[0]}</small> : null}
+                            </button>
+                        )
+                    })}
+                </div>
+            ) : null}
+            <button className="deck-choice-open" aria-haspopup="listbox" aria-expanded={open} disabled={busy}
+                    title="Choose another deck" onClick={()=>{setOpen(!open)}}>
+                <span className="play-deck-label">Deck</span>
+                <span className="play-deck-name">{active ? active.name : "Choose a deck"}</span>
+                <span className="deck-choice-arrow" aria-hidden="true"/>
+            </button>
+            {error ? <p className="error" role="alert">{error}</p> : null}
         </div>
     )
 }
