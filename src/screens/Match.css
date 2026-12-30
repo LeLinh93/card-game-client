@@ -165,19 +165,20 @@
     border: 1px solid #ffcf8a;
     border-radius: 12px;
     box-shadow: 0 0 24px rgba(255, 170, 60, 0.35);
-    white-space: nowrap;
+    /* A long message wraps, so its buttons stay on screen */
+    width: max-content;
+    max-width: calc(100% - 32px);
 }
 
 .match-pick button {
     font-family: var(--font-body);
     font-size: 15px;
+    flex-shrink: 0;
 }
 
 @media (max-width: 700px) {
     .match-pick {
         top: 60px;
-        max-width: calc(100% - 32px);
-        white-space: normal;
         font-size: 15px;
     }
 }
@@ -220,4 +221,16 @@
 
 .match-result-text.lost {
     color: #ff8a7a;
+}
+
+/* What a field card's band means: stunned, or still being built */
+.match-inspect-note {
+    max-width: 300px;
+    margin: 8px 0 0;
+    padding: 8px 12px;
+    font-size: 15px;
+    line-height: 1.35;
+    background: var(--panel);
+    border: 1px solid #ffcf8a;
+    border-radius: 8px;
 }

@@ -41,16 +41,27 @@ export function squareCanvas(imagePath:string):Promise<HTMLCanvasElement>{
     });
 }
 
+// What the band along the top says; "done" fills it from the left (building progress, 0 to 1)
+export interface FieldBand{
+    text:string;
+    color:string;
+    done?:number;
+}
+
 // A card on the field: its square picture, for a unit or structure with its attack, defense and health
-// along the bottom, as they are now, and a red X in the top left corner when its effects are negated
-export function fieldSquareCanvas(imagePath:string, stats:{attack:number, defense:number, health:number}, negated = false):Promise<HTMLCanvasElement>{
-    return cached("field:" + imagePath + ":" + (stats ? [stats.attack, stats.defense, stats.health].join("/") : "") + (negated ? ":negated" : ""), async ()=>{
+// along the bottom, as they are now, a red X in the top left corner when its effects are negated,
+// and a band along the top while it is stunned or still being built
+export function fieldSquareCanvas(imagePath:string, stats:{attack:number, defense:number, health:number}, negated = false, band:FieldBand = null):Promise<HTMLCanvasElement>{
+    return cached("field:" + imagePath + ":" + (stats ? [stats.attack, stats.defense, stats.health].join("/") : "") + (negated ? ":negated" : "") + (band ? ":" + band.text : ""), async ()=>{
         const picture = await squareCanvas(imagePath);
         await document.fonts.ready;
         const canvas = document.createElement("canvas");
         canvas.width = canvas.height = SQUARE_SIZE;
         const g = canvas.getContext("2d");
         g.drawImage(picture, 0, 0);
+        if(band){
+            drawBand(g, band);
+        }
         if(negated){
             drawNegated(g);
         }
@@ -80,6 +91,24 @@ export function fieldSquareCanvas(imagePath:string, stats:{attack:number, defens
         });
         return canvas;
     });
+}
+
+function drawBand(g:CanvasRenderingContext2D, band:FieldBand){
+    const height = Math.round(SQUARE_SIZE * 0.2);
+    // Left of the middle: the card type's icon is in the top right corner
+    const textX = SQUARE_SIZE * 0.4;
+    g.fillStyle = "rgba(10, 12, 16, 0.82)";
+    g.fillRect(0, 0, SQUARE_SIZE, height);
+    g.fillStyle = band.color;
+    g.fillRect(0, 0, SQUARE_SIZE * (band.done ?? 1), height);
+    g.font = "bold " + Math.round(height * 0.58) + "px GWENT, Georgia, serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.lineWidth = 5;
+    g.strokeStyle = "#000";
+    g.fillStyle = "#fff";
+    g.strokeText(band.text, textX, height / 2 + 2);
+    g.fillText(band.text, textX, height / 2 + 2);
 }
 
 // A red X with a dark edge in the top left corner

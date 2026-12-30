@@ -7,6 +7,9 @@ export interface GameCard{
     name:string;
     type:string;
     resources:number;
+    // The least it can cost now: less than "resources" for a Blood Offering card with units to offer.
+    // An older server doesn't send it.
+    minResources?:number;
     description:string;
     header:string;
     attack:number;
@@ -23,6 +26,12 @@ export interface GameCard{
     buffs:{name:string, source:string, [key:string]:any}[];
     // A Unique card whose effects are negated by an earlier copy on its field
     negated?:boolean;
+    // A machine in the player's hand: its price as a building site, and the progress it then needs
+    construction?:{price:number, need:number};
+    // A building site on the field: how far it is
+    site?:{progress:number, need:number};
+    // A Challenge card that has to be attacked first this turn
+    mustAttack?:boolean;
     // Spell and ability cards in the player's hand: whether playing it needs a target, the ids of the
     // field cards it can target now, and what to target ("Target an enemy Unit card")
     needsTarget?:boolean;
@@ -71,6 +80,15 @@ export function canUseActive(card:GameCard):boolean{
     return !!card && !card.isHidden && !card.summonSick && (card.activeLeft || [])[0] > 0;
 }
 
+// The turns a stunned card still can't attack or use Active skills (0: it isn't stunned)
+export function stunTurns(card:GameCard):number{
+    const stun = card && (card.buffs || []).find(b => b.name === "stun");
+    return stun ? stun.turns : 0;
+}
+
+// Blood Offering: playing the card, its owner may destroy some of their units to make it cost less
+export const OFFERING = "blood offering";
+
 // A card the opponent can see: their hidden cards have no name
 export function isKnown(card:GameCard):boolean{
     return !!card && !!card.name;
@@ -78,10 +96,15 @@ export function isKnown(card:GameCard):boolean{
 
 // A skill asks the player to pick "amount" of these cards. "where" says where they are: myField,
 // oppoField, field (both), hand, deck or graveyard. The answer is a cardSelect message.
+// min: the fewest they must pick (all of "amount" when it isn't sent); required: ids of cards that
+// stay picked; cancel: they may take back the card they played instead (cardSelect with cancel).
 export interface SelectionMessage{
     selection:GameCard[];
     amount:number;
     message:string;
+    min?:number;
+    required?:string[];
+    cancel?:boolean;
     where?:string;
     order:number;
 }

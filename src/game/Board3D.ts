@@ -3,9 +3,9 @@ import {
     Quaternion, Raycaster, RepeatWrapping, sRGBEncoding, Texture, Vector2, Vector3
 } from "three";
 import {Engine3D} from "./Engine3D";
-import {cardCanvas, fieldSquareCanvas, squareCanvas, squareFrom} from "./cardTexture";
+import {cardCanvas, FieldBand, fieldSquareCanvas, squareCanvas, squareFrom} from "./cardTexture";
 import {CardFace, HAS_STATS} from "../components/CardView";
-import {canAttack, canUseActive, GameCard, isKnown} from "./protocol";
+import {canAttack, canUseActive, GameCard, isKnown, stunTurns} from "./protocol";
 
 // Assets of the threngine project
 const CARD_GEOMETRY = "75lh4pn8";    // "cardGame": the meshes Card_Front and Card_Back
@@ -107,6 +107,14 @@ const DECK_COUNTER_SIZE = 0.016;
 export type Side = "player" | "opponent";
 export type Row = "front" | "back";
 export type DropTarget = {kind:"sphere"} | {kind:"zone", row:Row, index:number} | {kind:"card", cardID:string} | {kind:"board"} | null;
+// The band over a field card: a stunned card, or a building site with its progress
+function fieldBand(card:GameCard):FieldBand{
+    if(card.site){
+        return {text:"Building " + card.site.progress + "/" + card.site.need, color:"rgba(196, 110, 24, 0.9)", done:card.site.progress / card.site.need};
+    }
+    return stunTurns(card) > 0 ? {text:"Stunned", color:"rgba(116, 74, 190, 0.85)"} : null;
+}
+
 // How a hand card is dragged: onto a zone (units, structures, traps); with a line to the card it is
 // aimed at (spells and abilities with a target); or onto the board (spells and abilities without).
 // Any of them can be dropped on the sphere to sacrifice it.
@@ -385,8 +393,9 @@ export class Board3D{
         let draw:()=>Promise<HTMLCanvasElement> = null;
         if(!card.isHidden && isKnown(card) && card.imagePath){
             const stats = HAS_STATS.includes(card.type) ? {attack:card.attack, defense:card.defense, health:card.health} : null;
-            look = card.imagePath + (stats ? "|" + [stats.attack, stats.defense, stats.health].join("/") : "") + (card.negated ? "|negated" : "");
-            draw = stats || card.negated ? ()=>fieldSquareCanvas(card.imagePath, stats, !!card.negated) : ()=>squareCanvas(card.imagePath);
+            const band = fieldBand(card);
+            look = card.imagePath + (stats ? "|" + [stats.attack, stats.defense, stats.health].join("/") : "") + (card.negated ? "|negated" : "") + (band ? "|" + band.text : "");
+            draw = stats || card.negated || band ? ()=>fieldSquareCanvas(card.imagePath, stats, !!card.negated, band) : ()=>squareCanvas(card.imagePath);
         }
         if(fieldCard.look === look){
             return;

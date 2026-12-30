@@ -4,7 +4,7 @@ import {Engine3D} from "../game/Engine3D";
 import {Board3D, DragKind, DropTarget, Row, Side} from "../game/Board3D";
 import {Connection} from "../game/connection";
 import {ActionQueue, wait} from "../game/actionQueue";
-import {canAttack, canUseActive, DrawCardMessage, GameCard, isKnown, PlayerState, SelectionMessage, SkillDamageMessage, StartGameMessage, StateMessage} from "../game/protocol";
+import {canAttack, canUseActive, DrawCardMessage, GameCard, isKnown, OFFERING, PlayerState, SelectionMessage, SkillDamageMessage, StartGameMessage, StateMessage, stunTurns} from "../game/protocol";
 import {Hand, handCardRect, HandCard} from "../components/Hand";
 import {CardView} from "../components/CardView";
 import {CardPicker} from "../components/CardPicker";
@@ -33,6 +33,10 @@ type Hands = Record<Side, HandCard[]>;
 interface Pick{
     cards:GameCard[];
     amount:number;
+    // The fewest that must be picked, the ones that stay picked, and whether the player may cancel
+    min:number;
+    required:string[];
+    cancel:boolean;
     message:string;
     mode:"field" | "hand" | "list";
     picked:string[];
@@ -63,18 +67,34 @@ function handFrom(cards:GameCard[], before:HandCard[]):HandCard[]{
 
 // Whether the player may put this card from the hand on that zone: units go in the front row (or
 // the back row with Take cover), structures and traps in the back row; the zone is free and the
-// card paid for. The server checks again.
+// card paid for. A Blood Offering card can be paid for with units, and can take the place of one of
+// them. The server checks again.
 function canPlace(state:PlayerState, card:GameCard, row:Row, index:number):boolean{
-    if(!state || state.resources < card.resources){
+    const least = card.minResources ?? card.resources;
+    if(!state || state.resources < Math.min(least, card.construction ? card.construction.price : least)){
         return false;
     }
-    if((row === "front" ? state.frontline : state.backline)[index]){
+    const there = (row === "front" ? state.frontline : state.backline)[index];
+    // A building site can go over another of the player's backline cards, which it sends to the graveyard
+    if(there && card.construction){
+        return row === "back" && state.resources >= card.construction.price && !there.site;
+    }
+    if(there && !((card.attribute || []).includes(OFFERING) && there.type === "unit" && !there.isHidden)){
         return false;
     }
     if(card.type === "unit"){
         return row === "front" || (card.attribute || []).indexOf("takecover") >= 0;
     }
     return (card.type === "structure" || card.type === "trap") && row === "back";
+}
+
+// What a field card's band means, under the card shown on the left
+function fieldNote(card:GameCard):string{
+    if(card.site){
+        return "Being built: " + card.site.progress + " of " + card.site.need + " progress. It has no attack, defense or effects yet.";
+    }
+    const turns = stunTurns(card);
+    return turns > 0 ? "Stunned: it can't attack or use Active skills for " + turns + (turns === 1 ? " turn." : " turns.") : "";
 }
 
 // A face-down structure can be turned face up; a face-up card can use its Active skill
@@ -91,17 +111,29 @@ function fieldEmpty(state:PlayerState):boolean{
 }
 
 // Whether the attacker can strike this card of the opponent's: a backline card behind a frontline
-// card can only be hit with Markmanship (face down) or Siege (face up). (Duel, once a turn, is left
+// card can only be hit with Markmanship (face down) or Siege (face up, and not behind a Guard). (Duel, once a turn, is left
 // to the server: the client isn't told whether a card was attacked this turn.)
 function canTarget(attacker:GameCard, target:GameCard, state:PlayerState):boolean{
     if(!target){
         return false;
     }
+    if(!canReach(attacker, target, state)){
+        return false;
+    }
+    // A Challenge card has to be attacked first
+    return !!target.mustAttack || !state.frontline.concat(state.backline).some(c => c && c.mustAttack && canReach(attacker, c, state));
+}
+
+function canReach(attacker:GameCard, target:GameCard, state:PlayerState):boolean{
     const back = state.backline.findIndex(c => c && c.id === target.id);
-    if(back < 0 || !state.frontline[back]){
+    const front = back < 0 ? null : state.frontline[back];
+    if(!front){
         return true;
     }
-    return (attacker.attribute || []).indexOf(target.isHidden ? "markmanship" : "siege") >= 0;
+    if(target.isHidden){
+        return (attacker.attribute || []).indexOf("markmanship") >= 0;
+    }
+    return (attacker.attribute || []).indexOf("siege") >= 0 && (front.attribute || []).indexOf("guard") < 0;
 }
 
 // The match: the 3D play area fills the window, the hands are drawn over it in HTML.
@@ -122,6 +154,8 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, token:
     const [heldID, setHeldID] = useState<string>(null);
     // The field card the pointer is over, shown large on the left so it can be read
     const [inspected, setInspected] = useState<GameCard>(null);
+    // A machine dropped on the back row that can be built or played finished
+    const [building, setBuilding] = useState<{card:GameCard, index:number}>(null);
     // The player's face-down structure under the pointer, with its Activate button
     const [activatable, setActivatable] = useState<{card:GameCard, rect:DOMRect}>(null);
     // The attack line, from the attacker to the pointer, while a field card is dragged
@@ -322,7 +356,9 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, token:
         c.on("summonMessage", (msg:StateMessage)=>{
             queue.add(async ()=>{
                 const done = setState(msg.player, msg.opponent);
-                if(pending.current && !msg.player.hand.some(h => h.id === pending.current.cardID)){
+                // Not just gone from the hand: a Blood Offering card leaves it before it is summoned, and
+                // what the offering sets off can summon other cards first
+                if(pending.current && msg.player.frontline.concat(msg.player.backline).some(f => f && f.id === pending.current.cardID)){
                     answered(pending.current.cardID);
                 }
                 await done;
@@ -391,6 +427,10 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, token:
         });
         // The queue waits here until the player confirms their pick
         c.on("selectionMessage", (msg:SelectionMessage)=>{
+            // The server is working on the card just played: it isn't taken back while the player picks
+            if(pending.current){
+                clearTimeout(pending.current.timer);
+            }
             queue.add(()=>new Promise<void>((resolve)=>{
                 const amount = Math.max(0, Math.min(msg.amount, msg.selection.length));
                 // Nothing to pick: the skill goes on without it
@@ -400,7 +440,9 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, token:
                 }
                 setInspected(null);
                 setActivatable(null);
-                setPick({cards:msg.selection, amount, message:msg.message, mode:pickMode(msg, player.current, opponent.current), picked:[]});
+                const required = msg.required || [];
+                setPick({cards:msg.selection, amount, min:Math.min(msg.min ?? amount, amount), required, cancel:!!msg.cancel, message:msg.message,
+                    mode:pickMode(msg, player.current, opponent.current), picked:required});
                 pickDone.current = resolve;
             }));
         });
@@ -434,6 +476,7 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, token:
             queue.add(()=>{
                 setResult(msg.isTurn ? "won" : "lost");
                 setPick(null);
+                setBuilding(null);
                 setPlacing(null);
             });
         });
@@ -523,6 +566,14 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, token:
         else if(target.kind === "zone"){
             action = target.row === "front" ? "summonFront" : "summonBack";
             data.index = target.index;
+            if(card.construction && player.current.resources >= card.construction.price){
+                action = "buildMachine";
+                // It could be played finished too: the player chooses, with the card lying on its zone
+                if(player.current.resources >= card.resources && !player.current.backline[target.index]){
+                    setBuilding({card, index:target.index});
+                    return;
+                }
+            }
         }
         else{
             action = "playSpell";
@@ -530,6 +581,21 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, token:
                 data.target = target.cardID;
             }
         }
+        sendPlay(card, action, data);
+    }
+
+    function chooseBuild(action:string){
+        const {card, index} = building;
+        setBuilding(null);
+        if(!action){
+            board.current.cancelHeld();
+            setHeldID(null);
+            return;
+        }
+        sendPlay(card, action, {cardID:card.id, index});
+    }
+
+    function sendPlay(card:GameCard, action:string, data:Record<string, any>){
         // No answer at all: take the card back
         const timer = window.setTimeout(()=>{
             if(pending.current && pending.current.cardID === card.id){
@@ -571,11 +637,12 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, token:
         }
     }
 
-    // Clicking a card picks it, clicking it again lets it go. With all picked, another click swaps
+    // Clicking a card picks it, clicking it again lets it go (not a required one). With all picked, another
+    // click swaps
     // the card when only one is picked, and does nothing otherwise.
     function togglePick(card:GameCard){
         setPick((p)=>{
-            if(!p || !p.cards.some(c => c.id === card.id)){
+            if(!p || !p.cards.some(c => c.id === card.id) || p.required.includes(card.id)){
                 return p;
             }
             if(p.picked.includes(card.id)){
@@ -584,15 +651,18 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, token:
             if(p.picked.length < p.amount){
                 return {...p, picked:p.picked.concat([card.id])};
             }
-            return p.amount === 1 ? {...p, picked:[card.id]} : p;
+            return p.amount === 1 && p.required.length <= 0 ? {...p, picked:[card.id]} : p;
         });
     }
 
     function confirmPick(){
-        if(!pick || pick.picked.length !== pick.amount){
-            return;
+        if(pick && pick.picked.length >= pick.min){
+            answerPick({selection:pick.picked.join("/")});
         }
-        connection.current.send("cardSelect", {selection:pick.picked.join("/")});
+    }
+
+    function answerPick(answer:{selection:string, cancel?:boolean}){
+        connection.current.send("cardSelect", answer);
         setPick(null);
         const done = pickDone.current;
         pickDone.current = null;
@@ -624,7 +694,8 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, token:
     // left. On the player's turn an Activate button shows on their face-down structures (to turn them
     // face up) and on their cards whose Active skill can still be used this turn
     function inspect(e:PointerEvent){
-        if(heldID || aim){
+        // A played card still waits for the server while its offering is picked
+        if((heldID && !pick && !placing) || aim){
             return;
         }
         if(placing){
@@ -781,7 +852,7 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, token:
                          setActivatable(null);
                      }
                  }}/>
-            {inspected ? <div className="match-inspect" aria-live="polite"><CardView card={inspected} scale={0.75} negated={!!inspected.negated}/></div> : null}
+            {inspected ? <div className="match-inspect" aria-live="polite"><CardView card={inspected} scale={0.75} negated={!!inspected.negated}/>{fieldNote(inspected) ? <p className="match-inspect-note">{fieldNote(inspected)}</p> : null}</div> : null}
             {activatable && activatable.rect ? (
                 <button className="match-activate" style={{left:activatable.rect.left + activatable.rect.width / 2, top:activatable.rect.top + activatable.rect.height / 2}}
                         onPointerLeave={(e)=>{
@@ -814,16 +885,25 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, token:
                     {placing.zones.length <= 0 ? <button onClick={()=>{const done = placeDone.current; placeDone.current = null; setPlacing(null); connection.current.send("specialSummon", {selection:"back/99"}); if(done){done()}}}>OK</button> : null}
                 </div>
             ) : null}
+            {building ? (
+                <div className="match-pick" role="dialog" aria-label={"Play " + building.card.name}>
+                    <span>{building.card.name}</span>
+                    <button className="primary" onClick={()=>{chooseBuild("buildMachine")}}>Start building (pay {building.card.construction.price})</button>
+                    <button onClick={()=>{chooseBuild("summonBack")}}>Play finished (pay {building.card.resources})</button>
+                    <button onClick={()=>{chooseBuild("")}}>Cancel</button>
+                </div>
+            ) : null}
             {pick && pick.mode !== "list" ? (
                 <div className="match-pick" role="dialog" aria-label={pick.message}>
                     <span>{pick.message}</span>
-                    <button className="primary" disabled={pick.picked.length !== pick.amount} onClick={confirmPick}>
+                    <button className="primary" disabled={pick.picked.length < pick.min} onClick={confirmPick}>
                         Confirm ({pick.picked.length}/{pick.amount})
                     </button>
+                    {pick.cancel ? <button onClick={()=>{answerPick({selection:"", cancel:true})}}>Cancel</button> : null}
                 </div>
             ) : null}
             {pick && pick.mode === "list" ? (
-                <CardPicker message={pick.message} cards={pick.cards} picked={pick.picked} amount={pick.amount} onToggle={togglePick} onConfirm={confirmPick}/>
+                <CardPicker message={pick.message} cards={pick.cards} picked={pick.picked} amount={pick.amount} min={pick.min} onToggle={togglePick} onConfirm={confirmPick}/>
             ) : null}
             {graveyard ? (
                 <GraveyardList title={graveyard === "player" ? "Your graveyard" : "Your opponent's graveyard"}

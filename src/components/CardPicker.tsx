@@ -4,8 +4,8 @@ import {GameCard} from "../game/protocol";
 
 // A skill's card pick from a place that isn't on screen (the deck, the graveyard...): the cards in a
 // row that scrolls from left to right. Clicking a card picks it, clicking it again lets it go.
-export function CardPicker(props:{message:string, cards:GameCard[], picked:string[], amount:number, onToggle:(card:GameCard)=>void, onConfirm:()=>void}){
-    const ready = props.picked.length === Math.min(props.amount, props.cards.length);
+export function CardPicker(props:{message:string, cards:GameCard[], picked:string[], amount:number, min:number, onToggle:(card:GameCard)=>void, onConfirm:()=>void}){
+    const ready = props.picked.length >= Math.min(props.min, props.cards.length);
     return(
         <div className="picker-backdrop">
             <div className="picker panel" role="dialog" aria-modal="true" aria-label={props.message}>

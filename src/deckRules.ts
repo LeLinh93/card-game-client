@@ -12,9 +12,9 @@ export function isToken(card:Card):boolean{
     return (card.attribute || []).includes("token");
 }
 
-// Only traps and structures can start the game face down in the backline
+// Only traps and structures can start the game face down in the backline; machines have to be built
 export function fitsBackline(card:Card):boolean{
-    return card.type === "trap" || card.type === "structure";
+    return card.type === "trap" || (card.type === "structure" && !(card.attribute || []).includes("machine"));
 }
 
 // Copies of a card in the deck and backline together
@@ -38,7 +38,7 @@ export function addToDeckProblem(deck:Deck, card:Card, meta:Metadata):string{
 
 export function addToBacklineProblem(deck:Deck, card:Card):string{
     if(!fitsBackline(card)){
-        return "Only traps and structures go in the backline.";
+        return (card.attribute || []).includes("machine") ? "Machines can't start in the backline: they are built during the match." : "Only traps and structures go in the backline.";
     }
     if(deck.backline.length >= BACKLINE_SIZE){
         return "The backline is full (" + BACKLINE_SIZE + " cards).";
