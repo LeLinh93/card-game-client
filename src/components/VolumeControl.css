@@ -1,0 +1,46 @@
+/* The speaker button with its panel, in the header menu and in a match */
+.volume {
+    position: relative;
+}
+
+.volume .volume-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+}
+
+.volume-panel {
+    position: absolute;
+    top: calc(100% + 14px);
+    right: 0;
+    z-index: 30;
+    display: grid;
+    gap: 14px;
+    width: 290px;
+    box-sizing: border-box;
+    padding: 16px;
+}
+
+.volume-panel label {
+    display: grid;
+    grid-template-columns: 52px 1fr 44px;
+    align-items: center;
+    gap: 12px;
+}
+
+.volume-panel input {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    accent-color: var(--accent-strong);
+    cursor: pointer;
+}
+
+.volume-panel output {
+    color: var(--muted);
+    text-align: right;
+}

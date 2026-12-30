@@ -1,3 +1,4 @@
+import {volumeOf} from "../volume";
 import {
     AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color, Group, LinearFilter, Mesh, MeshBasicMaterial, NormalBlending,
     PerspectiveCamera, PlaneGeometry, Points, Scene, ShaderMaterial, Texture, VideoTexture, WebGLRenderer
@@ -394,7 +395,7 @@ export class SummonScene{
 
     private sound(url:string, volume:number):HTMLAudioElement{
         const audio = new Audio(url);
-        audio.volume = volume;
+        audio.volume = volume * volumeOf("sound");
         this.audio.push(audio);
         return audio;
     }

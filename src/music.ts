@@ -1,4 +1,5 @@
 import {useEffect} from "react";
+import {onVolume, volumeOf} from "./volume";
 
 // The music (public/music): "menu" on the menus after login, "battle" in a match.
 // A file plays from its beginning; when it reaches from + seconds it goes back to "from", where it sounds
@@ -36,6 +37,9 @@ function fade(music:Music, track:Track, to:number){
     gain.cancelScheduledValues(now);
     gain.setTargetAtTime(to, now, FADE / 4);
 }
+
+// How loud a track is while it is the one that plays
+const loudness = (track:Track)=>TRACKS[track].volume * volumeOf("music");
 
 // Loads a track the first time it is wanted and starts it, silent, on its loop
 function load(music:Music, track:Track){
@@ -93,7 +97,8 @@ export function useMusic(track:Track){
             delete music.playing.battle;
         }
         load(music, track);
-        (Object.keys(music.playing) as Track[]).forEach((t)=>{fade(music, t, t === track ? TRACKS[t].volume : 0)});
+        (Object.keys(music.playing) as Track[]).forEach((t)=>{fade(music, t, t === track ? loudness(t) : 0)});
+        const turned = onVolume(()=>{fade(music, track, loudness(track))});
         const start = ()=>{
             if(music.current){
                 music.context.resume().catch(()=>{});
@@ -103,6 +108,7 @@ export function useMusic(track:Track){
         window.addEventListener("pointerdown", start, {once:true});
         window.addEventListener("keydown", start, {once:true});
         return ()=>{
+            turned();
             window.removeEventListener("pointerdown", start);
             window.removeEventListener("keydown", start);
         };

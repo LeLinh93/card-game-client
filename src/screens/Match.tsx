@@ -1,3 +1,4 @@
+import {VolumeControl} from "../components/VolumeControl";
 import {backImage, DEFAULT_LOOK} from "../looks";
 import {PointerEvent, useEffect, useRef, useState} from "react";
 import "./Match.css";
@@ -1112,7 +1113,12 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
             ) : null}
             {myTurn !== null && !loading && !error && !result ? <div className="match-turn">{myTurn ? "Your turn" : "Opponent's turn"}</div> : null}
             {loaded.match && !loading ? <SkillLog entries={skillLog}/> : null}
-            {!loading ? <button className="match-leave" onClick={surrender}>{loaded.match && !result && !error ? "Surrender" : "Leave"}</button> : null}
+            {!loading ? (
+                <div className="match-corner">
+                    <VolumeControl/>
+                    <button onClick={surrender}>{loaded.match && !result && !error ? "Surrender" : "Leave"}</button>
+                </div>
+            ) : null}
         </div>
     )
 }

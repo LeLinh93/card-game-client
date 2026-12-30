@@ -1,5 +1,6 @@
 import "./TopNav.css";
 import {avatarImage} from "../looks";
+import {VolumeControl} from "./VolumeControl";
 
 export type Tab = "home" | "decks" | "appearance" | "friends";
 
@@ -22,6 +23,7 @@ export function TopNav(props:{tab:Tab, username:string, avatar:string, alerts?:P
             <div className="topnav-right">
                 <img className="topnav-avatar" src={avatarImage(props.avatar)} alt=""/>
                 <span className="topnav-user">{props.username}</span>
+                <VolumeControl/>
                 <button className="logout-button" title="Log out" aria-label="Log out" onClick={props.onLogout}>
                     <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2"
                          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
