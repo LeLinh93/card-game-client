@@ -1,7 +1,8 @@
 import {backImage, Look} from "../looks";
 import {GameCard} from "./protocol";
 import {cardCanvas, loadImage} from "./cardTexture";
-import {heroOf, HEROES, heroVideo, summonScenes} from "./heroes";
+import {heroOf, HEROES, heroVideo, SUMMON_SOUND, summonScenes} from "./heroes";
+import {loadFile} from "../sounds";
 import {SummonScene} from "./summonScene";
 import {frameOf} from "../components/CardView";
 
@@ -28,6 +29,8 @@ export function prepareSummon(card:GameCard, look:Look):Promise<unknown>{
 }
 
 function sceneParts(card:GameCard, look:Look){
+    // Ready in time or not, the scene doesn't wait for its sounds
+    [SUMMON_SOUND, HEROES[card.name].voice].filter(Boolean).forEach(url => loadFile(url).catch(()=>{}));
     return Promise.all([heroVideo(HEROES[card.name]), cardCanvas(card, 2), loadImage(frameOf(card.type)), loadImage(backImage(look.cardBack))]);
 }
 

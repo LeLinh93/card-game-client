@@ -2,6 +2,7 @@ import {useEffect, useRef} from "react";
 import "./CardPicker.css";
 import "./TrapPrompt.css";
 import {CardView} from "./CardView";
+import {WithAttributeNotes} from "./AttributeNotes";
 import {GameCard} from "../game/protocol";
 
 // How long the player has to decide, in seconds; after that the trap stays face down
@@ -25,11 +26,11 @@ export function TrapPrompt(props:{trap:GameCard, trigger:GameCard, reason:string
                 <div className="trap-cards">
                     {props.trigger ? (
                         <>
-                            <CardView card={props.trigger} scale={0.42}/>
+                            <WithAttributeNotes card={props.trigger} attributes={props.trigger.attribute} text={props.trigger.description}><CardView card={props.trigger} scale={0.42}/></WithAttributeNotes>
                             <span className="trap-arrow" aria-hidden="true">➜</span>
                         </>
                     ) : null}
-                    <div className="trap-own"><CardView card={props.trap} scale={0.6}/></div>
+                    <div className="trap-own"><WithAttributeNotes card={props.trap} attributes={props.trap.attribute} text={props.trap.description}><CardView card={props.trap} scale={0.6}/></WithAttributeNotes></div>
                 </div>
                 <h2>Activate {props.trap.name}?</h2>
                 <div className="trap-buttons">

@@ -96,7 +96,7 @@
     font-size: 13px;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 700px), (max-height: 560px) {
     .skill-log {
         width: 220px;
     }

@@ -1,6 +1,7 @@
 import {useMemo, useState} from "react";
 import {Card, Metadata} from "../api";
 import {CardView} from "./CardView";
+import {byFinger, FINGER_DEVICE} from "../touch";
 import {WithAttributeNotes} from "./AttributeNotes";
 
 interface Filters{
@@ -26,9 +27,10 @@ function matches(card:Card, f:Filters):boolean{
 }
 
 // Cards to choose from, with the filters over them: the deck editor's, and the draft's wild cards and deck.
+// With a finger there is no right click and no hovering: a tap opens the card instead ("onTap").
 // "badge" is the text on a card's corner; "blocked" says why a card can't be chosen, which also dims it.
 export function CardBrowser(props:{cards:Card[], meta:Metadata, hint:string, badge:(card:Card)=>string, blocked:(card:Card)=>string,
-                                   onClick:(card:Card)=>void, onRightClick?:(card:Card)=>void}){
+                                   onClick:(card:Card)=>void, onRightClick?:(card:Card)=>void, onTap:(card:Card)=>void}){
     const [filters, setFilters] = useState<Filters>(NO_FILTER);
     const shown = useMemo(()=>props.cards.filter(c => matches(c, filters)), [props.cards, filters]);
     const setFilter = (key:keyof Filters, value:string)=>{setFilters({...filters, [key]:value})};
@@ -49,17 +51,17 @@ export function CardBrowser(props:{cards:Card[], meta:Metadata, hint:string, bad
                     <input type="number" min={0} placeholder="max" aria-label="Cost max" value={filters.max} onChange={(e)=>{setFilter("max", e.target.value)}}/>
                 </span>
                 {JSON.stringify(filters) !== JSON.stringify(NO_FILTER) ? <button onClick={()=>{setFilters(NO_FILTER)}}>Reset</button> : null}
-                <span className="filter-hint">{props.hint}</span>
+                <span className="filter-hint">{FINGER_DEVICE ? "Tap a card to see it and add it" : props.hint}</span>
             </div>
             <div className="card-grid">
                 {shown.map((card)=>{
                     const badge = props.badge(card), blocked = props.blocked(card);
                     return(
                         <div key={card._id} className={blocked ? "card-tile is-token" : "card-tile"} title={blocked || undefined}
-                             onClick={()=>{props.onClick(card)}}
+                             onClick={()=>{byFinger() ? props.onTap(card) : props.onClick(card)}}
                              onContextMenu={(e)=>{
                                  e.preventDefault();
-                                 if(props.onRightClick){
+                                 if(props.onRightClick && !byFinger()){
                                      props.onRightClick(card);
                                  }
                              }}>

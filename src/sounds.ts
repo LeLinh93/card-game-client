@@ -14,6 +14,7 @@ const SOUNDS = {
     attackPlayer:["attack_player"],
     attackBlock:["attack_block"],
     victory:["victory"],
+    defeat:["defeat"],
 };
 export type Sound = keyof typeof SOUNDS;
 
@@ -45,15 +46,60 @@ export function loadSounds(){
             .then((buffer)=>{files.set(name, buffer)})
             .catch(e => console.warn("The sound " + name + " couldn't load", e));
     });
-    // Browsers keep the page silent until the player clicks or presses a key
+    wakeAudio(context);
+}
+
+// Browsers keep the page silent until the player clicks or presses a key. Safari on an iPad only counts a tap
+// once the finger is lifted, and stops the sound ("interrupted") while another app is open.
+export function wakeAudio(audio:AudioContext, wanted:()=>boolean = ()=>true){
     const wake = ()=>{
-        if(context.state === "suspended"){
-            context.resume().catch(()=>{});
+        if(audio.state !== "running" && !document.hidden && wanted()){
+            audio.resume().catch(()=>{});
         }
     };
     wake();
-    window.addEventListener("pointerdown", wake, true);
-    window.addEventListener("keydown", wake, true);
+    ["pointerdown", "pointerup", "touchend", "click", "keydown"].forEach(name => window.addEventListener(name, wake, true));
+    document.addEventListener("visibilitychange", wake);
+}
+
+// A longer sound of its own (a hero's voice), by its address
+const long = new Map<string, Promise<AudioBuffer>>();
+
+export function loadFile(url:string):Promise<AudioBuffer>{
+    loadSounds();
+    if(!long.has(url)){
+        const loading = fetch(url).then(answer => answer.arrayBuffer()).then(data => context.decodeAudioData(data));
+        // Tried again the next time it is wanted
+        loading.catch(()=>{long.delete(url)});
+        long.set(url, loading);
+    }
+    return long.get(url);
+}
+
+// Plays it "delay" seconds from now; what it returns stops it. Safari doesn't play an <audio> that no tap
+// started, so it goes through the same output as the other sounds. Loaded late, it joins at the right moment.
+export function playFile(url:string, volume:number, delay = 0):()=>void{
+    loadSounds();
+    const at = context.currentTime + delay;
+    let source:AudioBufferSourceNode = null, stopped = false;
+    loadFile(url).then((buffer)=>{
+        const late = Math.max(0, context.currentTime - at);
+        if(stopped || context.state !== "running" || late >= buffer.duration){
+            return;
+        }
+        source = context.createBufferSource();
+        source.buffer = buffer;
+        const gain = context.createGain();
+        gain.gain.value = volume * volumeOf("sound");
+        source.connect(gain).connect(context.destination);
+        source.start(Math.max(at, context.currentTime), late);
+    }).catch(e => console.warn("The sound " + url + " couldn't play", e));
+    return ()=>{
+        stopped = true;
+        if(source){
+            source.stop();
+        }
+    };
 }
 
 // volume: next to the other effects (1 is full)
@@ -75,7 +121,7 @@ export function playSound(sound:Sound, volume = 1){
     const source = context.createBufferSource();
     source.buffer = buffer;
     // A little higher or lower each time; the melody always as it is
-    if(sound !== "victory"){
+    if(sound !== "victory" && sound !== "defeat"){
         source.playbackRate.value = 0.96 + Math.random() * 0.08;
     }
     const gain = context.createGain();

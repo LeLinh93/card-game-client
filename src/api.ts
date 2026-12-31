@@ -10,6 +10,8 @@ export interface Deck{
     name:string;
     deck:string[];
     backline:string[];
+    // The card on its box, when the player chose one. An older server doesn't send it.
+    box?:string;
 }
 
 export interface Card{
@@ -105,7 +107,8 @@ export const api = {
             _id:deck._id,
             name:deck.name,
             deck:JSON.stringify(deck.deck),
-            backline:JSON.stringify(deck.backline)
+            backline:JSON.stringify(deck.backline),
+            box:deck.box || ""
         });
     },
     saveLook(token:string, look:Look):Promise<Look>{

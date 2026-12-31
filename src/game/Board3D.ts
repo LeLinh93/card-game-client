@@ -659,12 +659,16 @@ export class Board3D{
         this.moving.forEach((picture, look)=>{
             const made = this.squareMaterials.get(look);
             // Only what is on the field, and only once a new frame of the video is there
-            if(!shown.has(look) || !made || !made.material.map || picture.video.currentTime === picture.time){
+            if(!shown.has(look) || !made || !made.material.map){
                 return;
             }
             const {video, over, canvas} = picture;
-            if(video.paused){
+            // Not before the check below: a video Safari stopped (another app was open) stays on the same picture
+            if(video.paused && !document.hidden){
                 video.play().catch(()=>{});
+            }
+            if(video.currentTime === picture.time){
+                return;
             }
             picture.time = video.currentTime;
             const width = video.videoWidth, height = video.videoHeight / 2, side = Math.min(width, height);
@@ -1667,7 +1671,7 @@ export class Board3D{
         this.setSphereOpen(false);
     }
 
-    private cancelDrag(){
+    cancelDrag(){
         if(this.drag){
             this.drag.object.removeFromParent();
             if(this.drag.beam){

@@ -80,6 +80,13 @@
     color: var(--muted);
 }
 
+.picker-hint {
+    margin: -6px 0 0;
+    text-align: center;
+    font-size: 14px;
+    color: var(--muted);
+}
+
 .picker-footer {
     display: flex;
     justify-content: center;
@@ -91,9 +98,17 @@
     font-size: 17px;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 700px), (max-height: 560px) {
     .picker-card .card-scale,
     .graveyard-card .card-scale {
         zoom: 0.3 !important;
+    }
+}
+
+/* A lifted finger leaves the hovered look behind */
+@media (hover: none) {
+    .picker-card:not(.picked):hover:not(:disabled) {
+        border-color: transparent;
+        transform: none;
     }
 }

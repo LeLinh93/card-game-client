@@ -12,6 +12,8 @@ import loopVideo from "../img/vampire/sky_loop.mp4";
 import loopFirstImage from "../img/vampire/sky_first.webp";
 import endTurnImage from "../img/board/end_turn.webp";
 
+import {keepPlaying} from "./keepPlaying";
+
 // A play area made of paintings, for a camera that always looks from the same side. Light, shadow and mood
 // are in the paint. What stands on the board keeps its 3D model, with one big painting laid over all of
 // them from where the camera is; cloth, towers and sky are flat pictures behind and before them.
@@ -96,7 +98,9 @@ export async function paintedBoard(engine:Engine3D):Promise<PaintedBoard>{
         const first = await load(loopFirstImage), map = new VideoTexture(video);
         video.addEventListener("timeupdate", ()=>{playing.value = 1}, {once:true});
         video.play().catch(e => console.warn("The background video couldn't play", e));
+        const leave = keepPlaying(video);
         undo.push(()=>{
+            leave();
             video.pause();
             video.removeAttribute("src");
             map.dispose();

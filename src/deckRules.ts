@@ -76,3 +76,11 @@ export function deckProblems(deck:Deck, meta:Metadata, cards:Card[] = []):string
 export function byCostThenName(a:Card, b:Card):number{
     return a.resources - b.resources || a.name.localeCompare(b.name);
 }
+
+// The card whose picture is on the deck's box: the one the player chose, else the
+// most expensive one (a hero before others of the same cost). Null for an empty deck.
+export function boxCard(deck:Deck, cards:Card[]):Card{
+    const ids = new Set(deck.deck.concat(deck.backline));
+    return cards.find(c => c._id === deck.box)
+        || cards.filter(c => ids.has(c._id)).sort((a, b) => b.resources - a.resources || Number(!!b.hero) - Number(!!a.hero) || a.name.localeCompare(b.name))[0] || null;
+}

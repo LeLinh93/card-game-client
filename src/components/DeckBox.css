@@ -1,0 +1,112 @@
+/* A box in real 3D: the front, its right side and the top. Every size follows --box, the front's width */
+.deck-box {
+    --high: calc(var(--box) * 1.32);
+    --deep: calc(var(--box) * 0.42);
+    --gold: #c9a052;
+    position: relative;
+    display: inline-block;
+    flex: none;
+    width: calc(var(--box) * 1.26);
+    height: calc(var(--box) * 1.5);
+    perspective: calc(var(--box) * 6);
+}
+
+.deck-box span {
+    position: absolute;
+    display: block;
+}
+
+.deck-box-body {
+    left: calc(var(--box) * 0.03);
+    top: calc(var(--box) * 0.13);
+    width: var(--box);
+    height: var(--high);
+    transform-style: preserve-3d;
+    transform: rotateX(-13deg) rotateY(-24deg);
+    transition: transform 0.25s ease;
+}
+
+.deck-box-front,
+.deck-box-side,
+.deck-box-top {
+    box-sizing: border-box;
+    overflow: hidden;
+    background: #1b1613;
+    border: max(1px, calc(var(--box) * 0.018)) solid var(--gold);
+    border-radius: calc(var(--box) * 0.025);
+}
+
+.deck-box-front {
+    inset: 0;
+    transform: translateZ(calc(var(--deep) / 2));
+}
+
+.deck-box-side {
+    top: 0;
+    left: calc(50% - var(--deep) / 2);
+    width: var(--deep);
+    height: 100%;
+    transform: rotateY(90deg) translateZ(calc(var(--box) / 2));
+    border-color: #7d6130;
+}
+
+.deck-box-top {
+    left: 0;
+    top: calc(50% - var(--deep) / 2);
+    width: 100%;
+    height: var(--deep);
+    transform: rotateX(90deg) translateZ(calc(var(--high) / 2));
+    background: linear-gradient(0deg, #4b3a2c, #2c221b);
+    border-color: #e2bd74;
+}
+
+.deck-box-art {
+    inset: 0;
+    background: center 30% / cover no-repeat, radial-gradient(circle at 50% 40%, #43362a, #1b1613 75%);
+}
+
+/* The side carries on the picture, dark */
+.deck-box-side-art {
+    inset: -10%;
+    background: right center / cover no-repeat #1b1613;
+    filter: blur(2px) brightness(0.32) saturate(0.8);
+}
+
+/* The lid folds a little over the front, with a soft light from the upper left on it and the picture */
+.deck-box-lid {
+    inset: 0;
+    background:
+        linear-gradient(180deg, rgba(20, 14, 10, 0.72) 0 12%, var(--gold) 12% 13.4%, rgba(0, 0, 0, 0.45) 13.4%, transparent 19%),
+        linear-gradient(125deg, rgba(255, 240, 210, 0.2), transparent 38%, transparent 68%, rgba(0, 0, 0, 0.4));
+}
+
+.deck-box-clasp {
+    left: 50%;
+    top: 7.6%;
+    width: calc(var(--box) * 0.13);
+    height: calc(var(--box) * 0.13);
+    margin-left: calc(var(--box) * -0.065);
+    transform: rotate(45deg);
+    background: linear-gradient(90deg, #f0d694, #a77a33 60%, #6b4a1b);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+.deck-box-shadow {
+    left: 2%;
+    right: -4%;
+    bottom: -2%;
+    height: 14%;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(0, 0, 0, 0.75), transparent);
+}
+
+.deck-box.is-active .deck-box-shadow {
+    inset: 4% -10% -6% -8%;
+    height: auto;
+    background: radial-gradient(closest-side, rgba(255, 150, 40, 0.55), transparent);
+}
+
+button:hover > .deck-box .deck-box-body,
+button:focus-visible > .deck-box .deck-box-body {
+    transform: rotateX(-10deg) rotateY(-14deg) scale(1.03);
+}

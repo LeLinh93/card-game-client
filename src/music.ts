@@ -1,4 +1,5 @@
 import {useEffect} from "react";
+import {wakeAudio} from "./sounds";
 import {onVolume, volumeOf} from "./volume";
 
 // The music (public/music): "menu" on the menus after login, "battle" in a match.
@@ -28,6 +29,7 @@ const page = window as unknown as {gameMusic?:Music};
 function gameMusic():Music{
     if(!page.gameMusic){
         page.gameMusic = {context:new AudioContext(), playing:{}, sources:{}, songs:{}, current:null};
+        wakeAudio(page.gameMusic.context, ()=>!!page.gameMusic.current);
     }
     return page.gameMusic;
 }
@@ -107,18 +109,8 @@ export function useMusic(track:Track){
         load(music, track);
         (Object.keys(music.playing) as Track[]).forEach((t)=>{fade(music, t, t === track ? loudness(t) : 0)});
         const turned = onVolume(()=>{fade(music, track, loudness(track))});
-        const start = ()=>{
-            if(music.current){
-                music.context.resume().catch(()=>{});
-            }
-        };
-        start();
-        window.addEventListener("pointerdown", start, {once:true});
-        window.addEventListener("keydown", start, {once:true});
-        return ()=>{
-            turned();
-            window.removeEventListener("pointerdown", start);
-            window.removeEventListener("keydown", start);
-        };
+        // Blocked, it starts with the next tap or key (wakeAudio)
+        music.context.resume().catch(()=>{});
+        return turned;
     }, [track]);
 }

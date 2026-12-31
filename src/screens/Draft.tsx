@@ -7,9 +7,11 @@ import {BACKLINE_SIZE, copies, deckProblems, fitsBackline, isToken, MAX_COPIES} 
 import {AttributeNotes, WithAttributeNotes} from "../components/AttributeNotes";
 import {CardBrowser} from "../components/CardBrowser";
 import {CardView} from "../components/CardView";
+import {CardZoom} from "../components/CardZoom";
+import {FINGER_DEVICE} from "../touch";
 import {MatchLoading} from "../components/MatchLoading";
 import {Connection, DraftState} from "../game/connection";
-import {DeckRow, groupRows} from "./DeckEditor";
+import {AddButtons, DeckRow, groupRows} from "./DeckEditor";
 
 const CARD_WIDTH = 400;
 const CARD_HEIGHT = 710;
@@ -34,6 +36,8 @@ export function Draft(props:{session:Session, friend?:{id:string, name:string}, 
     const [marked, setMarked] = useState<string[]>([]);
     const [deck, setDeck] = useState<{deck:string[], backline:string[]}>({deck:[], backline:[]});
     const [preview, setPreview] = useState<Card>(null);
+    // The card opened with a finger
+    const [zoomed, setZoomed] = useState<Card>(null);
     const cardsByID = useMemo(()=>new Map(session.cards.map(c => [c._id, c])), [session.cards]);
 
     useEffect(()=>{
@@ -165,10 +169,7 @@ export function Draft(props:{session:Session, friend?:{id:string, name:string}, 
     }
 
     function addTo(card:Card, where:"deck" | "backline"){
-        const problem = cardsLeft(card) <= 0 ? "You picked no more copies of " + card.name + "."
-            : where === "deck" ? (deck.deck.length >= session.meta.maxDeckSize ? "The deck is full (" + session.meta.maxDeckSize + " cards)." : "")
-            : !fitsBackline(card) ? "Only traps and structures go in the backline."
-            : deck.backline.length >= BACKLINE_SIZE ? "The backline is full (" + BACKLINE_SIZE + " cards)." : "";
+        const problem = addProblem(card, where);
         if(problem){
             return setRefused(problem);
         }
@@ -185,8 +186,27 @@ export function Draft(props:{session:Session, friend?:{id:string, name:string}, 
         }
     }
 
+    // The card's problem in the deck being built, or "" when a copy can be added
+    function addProblem(card:Card, where:"deck" | "backline"):string{
+        return cardsLeft(card) <= 0 ? "You picked no more copies of " + card.name + "."
+            : where === "deck" ? (deck.deck.length >= session.meta.maxDeckSize ? "The deck is full (" + session.meta.maxDeckSize + " cards)." : "")
+            : !fitsBackline(card) ? "Only traps and structures go in the backline."
+            : deck.backline.length >= BACKLINE_SIZE ? "The backline is full (" + BACKLINE_SIZE + " cards)." : "";
+    }
+
+    function open(card:Card){
+        setRefused("");
+        setZoomed(card);
+    }
+
+    function takeOutWild(id:string){
+        const list = marked.slice();
+        list.splice(list.indexOf(id), 1);
+        mark(list);
+    }
+
     const rows = (ids:string[], onRemove?:(id:string)=>void) => groupRows(ids, cardsByID).map(row => (
-        <DeckRow key={row.id} row={row} title={onRemove ? undefined : ""} onRemove={()=>{onRemove && onRemove(row.id)}} onPreview={setPreview}/>
+        <DeckRow key={row.id} row={row} title={onRemove ? undefined : ""} onRemove={()=>{onRemove && onRemove(row.id)}} onPreview={setPreview} onTap={open}/>
     ));
     const backs = state.pool.filter(id => cardsByID.has(id) && fitsBackline(cardsByID.get(id))).length;
     const problems = state.phase === "build" ? deckProblems(asDeck(deck), session.meta, session.cards) : [];
@@ -196,7 +216,7 @@ export function Draft(props:{session:Session, friend?:{id:string, name:string}, 
             <header className="draft-head">
                 <div>
                     <h1>{state.phase === "pick" ? "Turn " + state.turn + " of " + state.turns : state.phase === "wild" ? "Wild cards" : "Build your deck"}</h1>
-                    <p>{state.phase === "pick" ? "Pick " + state.picks + " cards to keep"
+                    <p>{state.phase === "pick" ? "Pick " + state.picks + " cards to keep" + (FINGER_DEVICE ? ". Hold a card to see it big" : "")
                         : state.phase === "wild" ? "Pick any " + state.picks + " cards of the whole game"
                         : session.meta.minDeckSize + " to " + session.meta.maxDeckSize + " cards, and " + BACKLINE_SIZE + " in the backline"}</p>
                 </div>
@@ -212,12 +232,12 @@ export function Draft(props:{session:Session, friend?:{id:string, name:string}, 
                 ) : state.phase === "wild" ? (
                     <CardBrowser key="wild" cards={session.cards} meta={session.meta} hint="Click: add as a wild card"
                                  badge={(card)=>{const n = copies(pool, card._id) + marked.filter(e => e === card._id).length; return n > 0 ? n + "/" + MAX_COPIES : ""}}
-                                 blocked={wildProblem} onClick={addWild}/>
+                                 blocked={wildProblem} onClick={addWild} onTap={open}/>
                 ) : (
                     <CardBrowser key="build" cards={groupRows(state.pool, cardsByID).map(r => r.card).filter(c => c)} meta={session.meta}
                                  hint="Click: add to deck · Right click: add to backline"
                                  badge={(card)=>cardsLeft(card) + " left"} blocked={(card)=>cardsLeft(card) <= 0 ? "All your copies are in the deck" : ""}
-                                 onClick={(card)=>{addTo(card, "deck")}} onRightClick={(card)=>{addTo(card, "backline")}}/>
+                                 onClick={(card)=>{addTo(card, "deck")}} onRightClick={(card)=>{addTo(card, "backline")}} onTap={open}/>
                 )}
 
                 <aside className="editor-panel panel">
@@ -225,8 +245,8 @@ export function Draft(props:{session:Session, friend?:{id:string, name:string}, 
                         <>
                             <div className="deck-section-title"><span>Wild cards</span><span className="count">{marked.length}/{state.picks}</span></div>
                             <div className="deck-rows draft-wild">
-                                {rows(marked, (id)=>{const list = marked.slice(); list.splice(list.indexOf(id), 1); mark(list)})}
-                                {marked.length === 0 ? <p className="rows-empty">Click cards to add them.</p> : null}
+                                {rows(marked, takeOutWild)}
+                                {marked.length === 0 ? <p className="rows-empty">{FINGER_DEVICE ? "Tap" : "Click"} cards to add them.</p> : null}
                             </div>
                         </>
                     ) : null}
@@ -238,7 +258,7 @@ export function Draft(props:{session:Session, friend?:{id:string, name:string}, 
                             </div>
                             <div className="deck-rows">
                                 {rows(deck.deck, (id)=>{takeOut(id, "deck")})}
-                                {deck.deck.length === 0 ? <p className="rows-empty">Click cards to add them.</p> : null}
+                                {deck.deck.length === 0 ? <p className="rows-empty">{FINGER_DEVICE ? "Tap" : "Click"} cards to add them.</p> : null}
                             </div>
                             <div className="deck-section-title">
                                 <span>Backline</span>
@@ -246,7 +266,7 @@ export function Draft(props:{session:Session, friend?:{id:string, name:string}, 
                             </div>
                             <div className="deck-rows backline-rows">
                                 {rows(deck.backline, (id)=>{takeOut(id, "backline")})}
-                                {deck.backline.length === 0 ? <p className="rows-empty">Right click traps or structures to add them.</p> : null}
+                                {deck.backline.length === 0 ? <p className="rows-empty">{FINGER_DEVICE ? "Tap" : "Right click"} traps or structures to add them.</p> : null}
                             </div>
                         </>
                     ) : (
@@ -276,6 +296,22 @@ export function Draft(props:{session:Session, friend?:{id:string, name:string}, 
                     </div>
                 </aside>
             </div>
+            {zoomed ? (
+                <CardZoom card={zoomed} onClose={()=>{setZoomed(null)}}>
+                    {state.phase === "wild" ? (
+                        <>
+                            <p>{marked.length} of {state.picks} wild cards picked</p>
+                            {wildProblem(zoomed) ? <p className="error">{wildProblem(zoomed)}</p> : null}
+                            <button className="primary" disabled={waiting || marked.length >= state.picks || !!wildProblem(zoomed)} onClick={()=>{addWild(zoomed)}}>Add as a wild card</button>
+                            <button disabled={waiting || !marked.includes(zoomed._id)} onClick={()=>{takeOutWild(zoomed._id)}}>Take out</button>
+                        </>
+                    ) : state.phase === "build" ? (
+                        <AddButtons card={zoomed} inDeck={deck.deck.filter(id => id === zoomed._id).length} inBackline={deck.backline.filter(id => id === zoomed._id).length}
+                                    deckProblem={addProblem(zoomed, "deck")} backlineProblem={addProblem(zoomed, "backline")}
+                                    onAdd={(where)=>{addTo(zoomed, where)}} onRemove={(where)=>{takeOut(zoomed._id, where)}}/>
+                    ) : null}
+                </CardZoom>
+            ) : null}
             {preview ? <div className="row-preview"><CardView card={preview} scale={0.6}/><AttributeNotes attributes={preview.attribute} text={preview.description}/></div> : null}
         </div>
     )
@@ -338,7 +374,7 @@ function Offer(props:{cards:Card[], marked:string[], onToggle:(id:string)=>void}
                     return(
                         <button key={card._id} className={picked ? "draft-card picked" : "draft-card"} aria-pressed={picked} aria-label={card.name}
                                 style={{animationDelay:i * 40 + "ms"}} onClick={()=>{props.onToggle(card._id)}}>
-                            <WithAttributeNotes attributes={card.attribute} text={card.description}><CardView card={card} scale={scale}/></WithAttributeNotes>
+                            <WithAttributeNotes card={card} attributes={card.attribute} text={card.description}><CardView card={card} scale={scale}/></WithAttributeNotes>
                         </button>
                     )
                 })}

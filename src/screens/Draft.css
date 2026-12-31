@@ -128,7 +128,7 @@
     }
 }
 
-@media (max-width: 800px) {
+@media (max-width: 800px) and (orientation: portrait) {
     .draft-head {
         grid-template-columns: 1fr auto;
     }

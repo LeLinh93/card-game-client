@@ -1,4 +1,4 @@
-import {volumeOf} from "../volume";
+import {playFile} from "../sounds";
 import {
     AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color, Group, LinearFilter, Mesh, MeshBasicMaterial, NormalBlending,
     PerspectiveCamera, PlaneGeometry, Points, Scene, ShaderMaterial, Texture, VideoTexture, WebGLRenderer
@@ -180,8 +180,7 @@ export class SummonScene{
     private moving:VideoTexture;
     private shown = -1;
     private frameRequest:number = null;
-    private audio:HTMLAudioElement[] = [];
-    private timers:number[] = [];
+    private sounds:(()=>void)[] = [];
     private resize = ()=>{this.fit()};
 
     constructor(private holder:HTMLElement, private parts:SummonParts){
@@ -393,23 +392,15 @@ export class SummonScene{
         at.needsUpdate = size.needsUpdate = tint.needsUpdate = true;
     }
 
-    private sound(url:string, volume:number):HTMLAudioElement{
-        const audio = new Audio(url);
-        audio.volume = volume * volumeOf("sound");
-        this.audio.push(audio);
-        return audio;
-    }
-
     // Plays it. onImpact: the card has hit its zone; the promise is done once the scene is over.
     // A click or Escape goes straight to the card's fall.
     play(onImpact:()=>void):Promise<void>{
         // So that the hero moves at the right moment, e.g. looks up as they start to speak
         this.parts.video.currentTime = this.parts.hero.from;
         this.parts.video.play().catch(()=>{});
-        this.sound(SUMMON_SOUND, SOUND_VOLUME).play().catch(()=>{});
+        this.sounds.push(playFile(SUMMON_SOUND, SOUND_VOLUME));
         if(this.parts.hero.voice){
-            const voice = this.sound(this.parts.hero.voice, 1);
-            this.timers.push(window.setTimeout(()=>{voice.play().catch(()=>{})}, VOICE * 1000));
+            this.sounds.push(playFile(this.parts.hero.voice, 1, VOICE));
         }
         let start = performance.now(), hit = false;
         return new Promise((resolve)=>{
@@ -456,8 +447,7 @@ export class SummonScene{
     }
 
     private quiet(){
-        this.timers.forEach(timer => clearTimeout(timer));
-        this.audio.forEach(audio => audio.pause());
+        this.sounds.forEach(stop => stop());
     }
 
     // stopSound: leaving the match; otherwise the voice may finish its line

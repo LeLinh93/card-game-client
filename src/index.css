@@ -21,6 +21,20 @@ html, body, #root {
     height: 100%;
 }
 
+html {
+    /* Safari on an iPad makes small text bigger on its own: the texts on the cards grew out of their places */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    /* The page doesn't bounce when a finger pulls it */
+    overscroll-behavior: none;
+}
+
+/* A finger: no zoom on a double tap, no grey flash */
+button, .card-tile, .card-scale {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+
 body {
     font-family: var(--font-body);
     color: var(--text);

@@ -6,6 +6,17 @@
     src: url("../font/hinted-GWENT-ExtraBold.ttf") format("truetype");
 }
 
+/* Holding a finger on a card shows it big: no text is marked and no "save image" menu opens */
+.card-scale{
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.card-scale img{
+    -webkit-user-drag: none;
+}
+
 .card-rep-holder{
     display: flex;
     justify-content: center;

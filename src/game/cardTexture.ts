@@ -262,6 +262,8 @@ export function squareFrom(img:CanvasImageSource & {width:number, height:number}
     return canvas;
 }
 
+const SAFARI = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent) || /iPad|iPhone/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+
 async function draw(card:CardFace, sharp:number):Promise<HTMLCanvasElement>{
     // Rendered out of sight, at full size, then copied to a canvas
     const holder = document.createElement("div");
@@ -272,7 +274,12 @@ async function draw(card:CardFace, sharp:number):Promise<HTMLCanvasElement>{
         flushSync(()=>{root.render(createElement(CardView, {card}))});
         await Promise.all(Array.from(holder.querySelectorAll("img")).map(img => img.decode().catch(()=>{})));
         await cardFont();
-        return await toCanvas(holder.firstElementChild as HTMLElement, {width:CARD_WIDTH, height:CARD_HEIGHT, pixelRatio:sharp, cacheBust:false});
+        const paint = () => toCanvas(holder.firstElementChild as HTMLElement, {width:CARD_WIDTH, height:CARD_HEIGHT, pixelRatio:sharp, cacheBust:false});
+        // Safari leaves the pictures and the font out of the first drawings
+        for(let i = 0; SAFARI && i < 2; i++){
+            await paint();
+        }
+        return await paint();
     }
     finally{
         root.unmount();

@@ -3,7 +3,9 @@ import "./Home.css";
 import {Session} from "../App";
 import {Friend} from "../game/lobby";
 import {Deck} from "../api";
-import {deckProblems} from "../deckRules";
+import {keepPlaying} from "../game/keepPlaying";
+import {boxCard, deckProblems} from "../deckRules";
+import {DeckBox} from "../components/DeckBox";
 
 export type Mode = "free" | "bot" | "friend";
 
@@ -43,6 +45,8 @@ export function Home(props:{session:Session, friends:Friend[], onDecks:()=>void,
     }
 
     const [videoReady, setVideoReady] = useState(false);
+    const video = useRef<HTMLVideoElement>(null);
+    useEffect(()=>keepPlaying(video.current), []);
 
     function play(){
         if(!open){
@@ -55,7 +59,7 @@ export function Home(props:{session:Session, friends:Friend[], onDecks:()=>void,
         <div className={open ? "home-page panel-open" : "home-page"}>
             {/* The picture shows until the looping video can play, then the video fades in over it */}
             <img className="home-background" src={import.meta.env.BASE_URL + "image/menu.jpg"} alt=""/>
-            <video className={videoReady ? "home-background home-video ready" : "home-background home-video"}
+            <video ref={video} className={videoReady ? "home-background home-video ready" : "home-background home-video"}
                    src={import.meta.env.BASE_URL + "image/menu-loop3.mp4"} autoPlay muted loop playsInline aria-hidden="true"
                    onPlaying={()=>{setVideoReady(true)}}/>
 
@@ -193,8 +197,11 @@ function DeckChoice(props:{session:Session, active:Deck, onDeck:(deck:Deck)=>Pro
                         return(
                             <button key={deck._id} role="option" aria-selected={deck === active} disabled={problems.length > 0}
                                     className={deck === active ? "selected" : ""} onClick={()=>{choose(deck)}}>
-                                <span>{deck.name}</span>
-                                {problems.length > 0 ? <small>{problems[0]}</small> : null}
+                                <DeckBox card={boxCard(deck, session.cards)} width={34}/>
+                                <span className="deck-choice-text">
+                                    <span>{deck.name}</span>
+                                    {problems.length > 0 ? <small>{problems[0]}</small> : null}
+                                </span>
                             </button>
                         )
                     })}
@@ -202,8 +209,11 @@ function DeckChoice(props:{session:Session, active:Deck, onDeck:(deck:Deck)=>Pro
             ) : null}
             <button className="deck-choice-open" aria-haspopup="listbox" aria-expanded={open} disabled={busy}
                     title="Choose another deck" onClick={()=>{setOpen(!open)}}>
-                <span className="play-deck-label">Deck</span>
-                <span className="play-deck-name">{active ? active.name : "Choose a deck"}</span>
+                {active ? <DeckBox card={boxCard(active, session.cards)} width={62}/> : null}
+                <span className="deck-choice-text">
+                    <span className="play-deck-label">Deck</span>
+                    <span className="play-deck-name">{active ? active.name : "Choose a deck"}</span>
+                </span>
                 <span className="deck-choice-arrow" aria-hidden="true"/>
             </button>
             {error ? <p className="error" role="alert">{error}</p> : null}

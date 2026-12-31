@@ -8,6 +8,8 @@
 .match-scene {
     position: absolute;
     inset: 0;
+    /* A finger drags cards here, it doesn't scroll or zoom the page */
+    touch-action: none;
 }
 
 .match-status {
@@ -57,7 +59,7 @@
     pointer-events: none;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 700px), (max-height: 560px) {
     .match-inspect .card-scale {
         zoom: 0.35 !important;
     }
@@ -65,6 +67,7 @@
 
 /* On the player's face-down structure the pointer is over */
 .match-activate-list {
+    touch-action: none;
     position: absolute;
     z-index: 7;
     display: flex;
@@ -167,7 +170,7 @@
     30% { filter: drop-shadow(0 0 24px rgba(255, 190, 90, 0.95)); }
 }
 
-@media (max-width: 700px) {
+@media (max-width: 700px), (max-height: 560px) {
     .match-effect .card-scale {
         zoom: 0.3 !important;
     }
@@ -229,7 +232,7 @@
     flex-shrink: 0;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 700px), (max-height: 560px) {
     .match-pick {
         font-size: 15px;
     }
@@ -291,4 +294,49 @@
     background: var(--panel);
     border: 1px solid #ffcf8a;
     border-radius: 8px;
+}
+
+/* A low screen: many keywords go beside the card, not off the screen */
+@media (max-height: 940px) {
+    .match-inspect {
+        display: flex;
+        flex-flow: column wrap;
+        align-content: flex-start;
+        column-gap: 8px;
+        max-height: calc(100vh - 24px);
+    }
+}
+
+/* A phone held sideways: what the card's keywords mean goes beside it */
+@media (max-height: 560px) {
+    .match-inspect {
+        flex-flow: row;
+        align-items: flex-start;
+        gap: 8px;
+        left: 8px;
+    }
+
+    .match-inspect .card-scale {
+        zoom: 0.48 !important;
+    }
+
+    .match-inspect .attribute-notes {
+        width: 200px;
+        margin-top: 0;
+    }
+
+    .match-corner,
+    .match-turn {
+        top: 8px;
+    }
+
+    .match-corner button {
+        padding: 4px 12px;
+        font-size: 14px;
+    }
+
+    .match-turn {
+        font-size: 14px;
+        padding: 4px 12px;
+    }
 }

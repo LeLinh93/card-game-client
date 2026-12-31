@@ -1,0 +1,99 @@
+.card-zoom {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.75);
+}
+
+.card-zoom-box {
+    display: flex;
+    align-items: stretch;
+    gap: 20px;
+}
+
+.card-zoom-side {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 16px;
+    width: 250px;
+}
+
+.card-zoom-side .attribute-notes {
+    width: auto;
+    min-height: 0;
+    overflow-y: auto;
+    pointer-events: auto;
+}
+
+.card-zoom-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: auto;
+}
+
+.card-zoom-buttons button {
+    min-height: 50px;
+    font-size: 17px;
+}
+
+.card-zoom-buttons p {
+    margin: 0;
+    font-size: 15px;
+    text-align: center;
+}
+
+@media (max-width: 699px) {
+    .card-zoom-box {
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .card-zoom-side {
+        width: min(340px, calc(100vw - 32px));
+        max-height: 230px;
+    }
+
+    .card-zoom-buttons {
+        flex-flow: row wrap;
+        gap: 8px;
+    }
+
+    .card-zoom-buttons p {
+        width: 100%;
+    }
+
+    .card-zoom-buttons button {
+        flex: 1;
+        min-height: 44px;
+        padding: 6px 10px;
+        font-size: 15px;
+    }
+}
+
+/* A phone held sideways */
+@media (max-height: 560px) and (min-width: 700px) {
+    .card-zoom-side {
+        gap: 8px;
+        overflow-y: auto;
+    }
+
+    .card-zoom-side .attribute-notes {
+        flex: none;
+    }
+
+    .card-zoom-buttons {
+        gap: 6px;
+    }
+
+    .card-zoom-buttons button {
+        min-height: 40px;
+        padding: 4px 10px;
+        font-size: 15px;
+    }
+}

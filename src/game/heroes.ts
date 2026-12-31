@@ -167,16 +167,24 @@ export function heroVideo(hero:Hero):Promise<HTMLVideoElement>{
             video.preload = "auto";
             const give = (answer:HTMLVideoElement)=>{
                 clearTimeout(limit);
+                if(answer && !answer.paused){
+                    answer.pause();
+                }
                 if(!answer){
                     videos.delete(hero.video);
                 }
                 resolve(answer);
             };
             const limit = window.setTimeout(()=>{give(null)}, 8000);
-            video.oncanplaythrough = ()=>{give(video)};
+            video.oncanplaythrough = ()=>{
+                video.oncanplaythrough = null;
+                give(video);
+            };
             video.onerror = ()=>{give(null)};
             video.src = hero.video;
             video.load();
+            // Safari on an iPad only loads a whole video once it plays
+            video.play().catch(()=>{});
         }));
     }
     return videos.get(hero.video);

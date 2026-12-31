@@ -319,13 +319,26 @@
 .deck-choice-open {
     position: relative;
     display: flex;
-    flex-direction: column;
     align-items: center;
+    justify-content: center;
+    gap: 14px;
     width: 100%;
-    padding: 10px 34px;
+    padding: 10px 34px 10px 14px;
     background: none;
     border-color: transparent;
     border-radius: 8px;
+}
+
+.deck-choice-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.deck-choice-open .deck-choice-text {
+    flex: 1;
+    align-items: center;
 }
 
 .deck-choice-arrow {
@@ -363,9 +376,9 @@
 .deck-choice-list button {
     flex: none;
     display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 9px 12px;
+    align-items: center;
+    gap: 12px;
+    padding: 7px 12px;
     text-align: left;
     background: none;
     border-color: transparent;

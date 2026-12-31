@@ -14,6 +14,7 @@ import {hasScene, playSummon, prepareSummon, PlayingSummon} from "../game/playSu
 import {HEROES, heroOf, heroVideo} from "../game/heroes";
 import {hushMusic} from "../music";
 import {loadSounds, playSound} from "../sounds";
+import {DRAG_START} from "../touch";
 import {Hand, handCardRect, HandCard} from "../components/Hand";
 import {CardView} from "../components/CardView";
 import {AttributeNotes} from "../components/AttributeNotes";
@@ -32,6 +33,29 @@ const OPENING_WAIT_LIMIT = 10000;
 const COMET_GAP = 90;
 // How long to wait for the server's answer to a sacrifice or summon before taking the card back
 const ANSWER_TIMEOUT = 5000;
+
+// A finger that is down: "start" runs once, when it has moved far enough to be a drag and not a tap
+function afterMove(e:PointerEvent, start:(x:number, y:number)=>void){
+    const stop = ()=>{
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", end);
+        window.removeEventListener("pointercancel", end);
+    };
+    const move = (ev:globalThis.PointerEvent)=>{
+        if(ev.pointerId === e.pointerId && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > DRAG_START){
+            stop();
+            start(ev.clientX, ev.clientY);
+        }
+    };
+    const end = (ev:globalThis.PointerEvent)=>{
+        if(ev.pointerId === e.pointerId){
+            stop();
+        }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+}
 
 // The messages whose state replaces what the board and the hands show
 const STATE_MESSAGES = ["updateMessage", "attackMessage", "destroyMessage"];
@@ -615,9 +639,7 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
         c.on("endGameMessage", (msg:{isTurn:boolean, reason?:string})=>{
             queue.add(()=>{
                 hushMusic();
-                if(msg.isTurn){
-                    playSound("victory", 1.3);
-                }
+                playSound(msg.isTurn ? "victory" : "defeat", 1.3);
                 setResult(msg.isTurn ? "won" : "lost");
                 setDeckOut(msg.reason === "deck");
                 setPick(null);
@@ -673,29 +695,57 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
     // Dragging a card from the hand, on the player's turn: over the sphere it is sacrificed, over a
     // zone it can go to it is summoned there; let go anywhere else, it goes back to the hand
     function startDrag(card:GameCard, e:PointerEvent){
+        if(e.pointerType !== "mouse"){
+            setInspected(null);
+            setActivatable(null);
+        }
         if(e.button !== 0 || !turn.current || pending.current || heldID || !loaded.scene || error || result || pick || placing){
             return;
         }
         e.preventDefault();
+        if(e.pointerType !== "mouse"){
+            // A tap only shows the card big; the drag starts once the finger moves
+            const hand = e.currentTarget as HTMLElement;
+            return afterMove(e, (x, y)=>{
+                if(turn.current && !pending.current && board.current){
+                    dragCard(card, hand, x, y);
+                }
+            });
+        }
+        dragCard(card, e.currentTarget as HTMLElement, e.clientX, e.clientY);
+    }
+
+    function dragCard(card:GameCard, hand:HTMLElement, x:number, y:number){
         const b = board.current;
         // Spells and abilities with a target are aimed with a line from the hand; without one they are
         // dropped on the board
         const spell = card.type === "spell" || card.type === "ability";
         const kind:DragKind = !spell ? "summon" : card.needsTarget ? "aim" : "cast";
-        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-        b.startDrag(card, e.clientX, e.clientY, kind, card.targets || [], {x:rect.left + rect.width / 2, y:rect.top + rect.height * 0.3});
+        const rect = hand.getBoundingClientRect();
+        b.startDrag(card, x, y, kind, card.targets || [], {x:rect.left + rect.width / 2, y:rect.top + rect.height * 0.3});
         setHeldID(card.id);
         if(kind === "aim"){
             setAimHint(card.targetHint || "Target a card");
         }
         const move = (ev:globalThis.PointerEvent)=>{
+            if(!ev.isPrimary){
+                return;
+            }
             b.moveDrag(ev.clientX, ev.clientY, (row, index)=>canPlace(player.current, card, row, index));
         };
-        const up = ()=>{
+        const up = (ev:globalThis.PointerEvent)=>{
+            if(!ev.isPrimary){
+                return;
+            }
             window.removeEventListener("pointermove", move);
             window.removeEventListener("pointerup", up);
             window.removeEventListener("pointercancel", up);
             setAimHint("");
+            if(ev.type === "pointercancel"){
+                // The device took the finger (a swipe to another app): the card goes back to the hand
+                b.cancelDrag();
+                return setHeldID(null);
+            }
             play(card, b.dropDrag());
         };
         window.addEventListener("pointermove", move);
@@ -927,7 +977,7 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
     // Over a field card the player may read (face up, or their own face-down card) it shows on the
     // left. On the player's turn an Activate button shows on their face-down structures (to turn them
     // face up) and on their cards whose Active skill can still be used this turn
-    function inspect(e:PointerEvent){
+    function inspect(e:PointerEvent, late = false){
         // A played card still waits for the server while its offering is picked
         if((heldID && !pick && !placing) || aim){
             return;
@@ -954,7 +1004,8 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
         const readable = hit && isKnown(hit.card) && (!hit.card.isHidden || hit.side === "player") ? hit.card : null;
         setInspected(readable);
         if(hit && hit.side === "player" && canActivate(hit.card) && turn.current && !pending.current){
-            if(!activatable || activatable.card.id !== hit.card.id){
+            // With a finger the button comes once the finger is lifted (late), so the same tap can't press it
+            if((!activatable || activatable.card.id !== hit.card.id) && (e.pointerType === "mouse" || late)){
                 setActivatable({card:hit.card, rect:board.current.cardScreenRect("player", hit.card.id)});
             }
         }
@@ -980,13 +1031,20 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
         if(e.button !== 0 || !loaded.scene){
             return;
         }
+        const finger = e.pointerType !== "mouse";
+        if(finger){
+            // It never hovers: a tap shows the card, and an arrow starts at it
+            inspect(e);
+            board.current.moveAim(e.clientX, e.clientY);
+        }
         // While placing a summoned card, a click on the field only chooses its zone
         if(placing){
             return place(e.clientX, e.clientY);
         }
         // While picking, a click on the field only picks
         if(isAim(pick)){
-            return aimPick(e.clientX, e.clientY);
+            // A finger chooses where it is lifted, so it can still slide to another card
+            return finger ? undefined : aimPick(e.clientX, e.clientY);
         }
         if(pick){
             const hit = pick.mode === "field" ? fieldCardAt(e.clientX, e.clientY) : null;
@@ -1011,13 +1069,28 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
             return;
         }
         e.preventDefault();
-        const b = board.current;
         const attacker = hit.card;
+        if(finger){
+            // A tap reads the card; the attack starts once the finger moves
+            return afterMove(e, (x, y)=>{
+                if(turn.current && !pending.current && board.current){
+                    aimAttack(attacker, x, y);
+                }
+            });
+        }
+        aimAttack(attacker, e.clientX, e.clientY);
+    }
+
+    function aimAttack(attacker:GameCard, x:number, y:number){
+        const b = board.current;
         const from = b.cardScreenPoint("player", attacker.id);
         setInspected(null);
         setActivatable(null);
         let target:{side:Side, cardID:string} | "player" = null;
         const move = (ev:globalThis.PointerEvent)=>{
+            if(!ev.isPrimary){
+                return;
+            }
             const over = fieldCardAt(ev.clientX, ev.clientY);
             if(over && over.side === "opponent" && canTarget(attacker, over.card, opponent.current)){
                 target = {side:"opponent", cardID:over.card.id};
@@ -1031,17 +1104,20 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
             b.aimAt(target);
             setAim({from, to:{x:ev.clientX, y:ev.clientY}, valid:!!target});
         };
-        const up = ()=>{
+        const up = (ev:globalThis.PointerEvent)=>{
+            if(!ev.isPrimary){
+                return;
+            }
             window.removeEventListener("pointermove", move);
             window.removeEventListener("pointerup", up);
             window.removeEventListener("pointercancel", up);
             b.aimAt(null);
             setAim(null);
-            if(target){
+            if(target && ev.type === "pointerup"){
                 attack(attacker, target);
             }
         };
-        setAim({from, to:{x:e.clientX, y:e.clientY}, valid:false});
+        setAim({from, to:{x, y}, valid:false});
         window.addEventListener("pointermove", move);
         window.addEventListener("pointerup", up);
         window.addEventListener("pointercancel", up);
@@ -1083,13 +1159,24 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
     return(
         <div className="match-page" data-mode={props.mode} ref={root}>
             <div className="match-scene" ref={mount} onPointerMove={inspect} onPointerDown={startAttack}
+                 onTouchEnd={(e)=>{
+                     // No click follows a tap on the board: it could land on a button that has just come up there
+                     e.preventDefault();
+                 }}
                  onPointerUp={(e)=>{
+                     if(e.pointerType !== "mouse" && !aim){
+                         inspect(e, true);
+                     }
                      // The arrow can also be dragged and let go over the target
                      if(isAim(pick) && e.button === 0){
                          aimPick(e.clientX, e.clientY);
                      }
                  }}
                  onPointerLeave={(e)=>{
+                     // A lifted finger leaves too: the card stays shown until the next tap
+                     if(e.pointerType !== "mouse"){
+                         return;
+                     }
                      // Moving onto the Activate button keeps it, and the card shown on the left
                      if(!(e.relatedTarget instanceof Element && e.relatedTarget.closest(".match-activate"))){
                          setInspected(null);
@@ -1100,8 +1187,19 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
             {inspected ? <div className="match-inspect" aria-live="polite"><CardView card={inspected} scale={0.75} negated={!!inspected.negated}/>{fieldNote(inspected) ? <p className="match-inspect-note">{fieldNote(inspected)}</p> : null}<AttributeNotes attributes={inspected.attribute} text={inspected.description}/></div> : null}
             {activatable && activatable.rect ? (
                 <div className="match-activate-list" style={{left:activatable.rect.left + activatable.rect.width / 2, top:activatable.rect.top + activatable.rect.height / 2}}
+                        onPointerDown={(e)=>{
+                            // The button lies on the card: a finger can still drag the attack from there
+                            if(e.pointerType !== "mouse" && e.button === 0 && canAttack(activatable.card)){
+                                const attacker = activatable.card;
+                                afterMove(e, (x, y)=>{
+                                    if(turn.current && !pending.current && board.current){
+                                        aimAttack(attacker, x, y);
+                                    }
+                                });
+                            }
+                        }}
                         onPointerLeave={(e)=>{
-                            if(!(e.relatedTarget instanceof Element && e.relatedTarget.closest(".match-scene, .match-activate-list"))){
+                            if(e.pointerType === "mouse" && !(e.relatedTarget instanceof Element && e.relatedTarget.closest(".match-scene, .match-activate-list"))){
                                 setActivatable(null);
                                 setInspected(null);
                             }

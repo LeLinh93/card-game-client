@@ -2,6 +2,7 @@ import {useEffect, useRef} from "react";
 import "./CardPicker.css";
 import "./TrapPrompt.css";
 import {CardView} from "./CardView";
+import {WithAttributeNotes} from "./AttributeNotes";
 import {GameCard} from "../game/protocol";
 
 // A card's skill lets the player choose, like how many cards go to the graveyard: the card, the question and one
@@ -14,7 +15,7 @@ export function ChoicePrompt(props:{card:GameCard, question:string, choices:{id:
     return(
         <div className="picker-backdrop">
             <div className={"trap-prompt choice-prompt panel" + (props.long ? " choice-long" : "")} role="dialog" aria-modal="true" aria-label={props.question} tabIndex={-1} ref={box}>
-                <div className="trap-cards"><CardView card={props.card} scale={0.6}/></div>
+                <div className="trap-cards"><WithAttributeNotes card={props.card} attributes={props.card.attribute} text={props.card.description}><CardView card={props.card} scale={0.6}/></WithAttributeNotes></div>
                 <h2>{props.question}</h2>
                 <div className="trap-buttons">
                     {props.choices.map(c => (
