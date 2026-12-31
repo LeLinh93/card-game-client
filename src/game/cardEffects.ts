@@ -4,16 +4,16 @@ import {
 } from "three";
 import {cracks} from "./cracks";
 import {EffectSource} from "./protocol";
-import {QUAD_VERTEX, QUADS, QuadShader, SHIELD_SHADER, SHIELD_VERTEX, SPARK_SHADER, SPARK_VERTEX, SWORD_SHADER} from "./effectShaders";
+import {FACET_VERTEX, ICE_SHADER, QUAD_VERTEX, QUADS, QuadShader, RIFT_SHADER, ROCK_SHADER, SHIELD_SHADER, SHIELD_VERTEX, SPARK_SHADER, SPARK_VERTEX, SWORD_SHADER} from "./effectShaders";
 
 // How a skill of a card looks when it hits, from the card's name or else its class and faction
 export type Theme = "fire" | "breath" | "meteor" | "arcane" | "spear" | "storm" | "star" | "blood" | "death" | "lightning"
-    | "sword" | "arrows" | "lightArrow" | "claws" | "venom" | "shell" | "bullets" | "ruin";
+    | "sword" | "arrows" | "lightArrow" | "claws" | "venom" | "shell" | "bullets" | "earthquake" | "ruin";
 
 const BY_NAME:Record<string, Theme> = {
     "Fireball":"fire", "Wrath of Dragons":"fire", "Dragon's Breath":"breath", "Armageddon":"meteor",
     "Arcane bolt":"arcane", "Arcane Spear":"spear", "Wrath of the Grand Magus":"storm",
-    "Starfire":"star", "Dazzling Arrow":"lightArrow", "Poisoned Blade":"venom",
+    "Earthquake":"earthquake", "Starfire":"star", "Dazzling Arrow":"lightArrow", "Poisoned Blade":"venom",
     "Focused Fire":"bullets", "Stonehelm Thunderer":"bullets", "Bombardment":"shell", "Human Catapul":"shell", "Sapper":"shell", "Aether Ballista":"lightArrow", "Brunnmark Bolt Tower":"arrows",
 };
 
@@ -71,9 +71,11 @@ const VIOLET:Palette = [0xe9d2ff, 0x8b3fd6, 0x1d0838];
 const SMOKE:Palette = [0xb9b2a6, 0x7c756a, 0x2d2a27];
 const DUST:Palette = [0xd8c39a, 0xa08558, 0x4f3f28];
 const SAND:Palette = [0xffe9b0, 0xd9a552, 0x6e4a1c];
+const ICE:Palette = [0xf4fdff, 0x7fd0f5, 0x1f6fa8];
+const ROCK:Palette = [0xb09a7c, 0x6d5a46, 0xff7a1e];
 
-type Shape = "dot" | "star" | "leaf" | "drop" | "plus" | "shard";
-const SHAPES:Shape[] = ["dot", "star", "leaf", "drop", "plus", "shard"];
+type Shape = "dot" | "star" | "leaf" | "drop" | "plus" | "shard" | "flake";
+const SHAPES:Shape[] = ["dot", "star", "leaf", "drop", "plus", "shard", "flake"];
 
 // What the board lends the effects
 export interface EffectStage{
@@ -123,6 +125,52 @@ const random = (from:number, to:number) => from + Math.random() * (to - from);
 const SKY = new Vector3(0, 0.55, -0.835).normalize();
 const FLAT = new Quaternion().setFromRotationMatrix(new Matrix4().makeRotationX(-Math.PI / 2));
 
+// Flat sides from corners: each face is a ring of points, turning left as seen from outside
+function facetGeometry(faces:number[][][], place:(p:number[])=>number[] = p => p):BufferGeometry{
+    const position:number[] = [], places:number[] = [];
+    faces.forEach((face)=>{
+        for(let i = 1; i < face.length - 1; i++){
+            [face[0], face[i], face[i + 1]].forEach((p)=>{
+                position.push(...p);
+                places.push(...place(p));
+            });
+        }
+    });
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(position, 3));
+    geometry.setAttribute("place", new Float32BufferAttribute(places, 3));
+    geometry.computeVertexNormals();
+    return geometry;
+}
+
+// The sides between two rings of points, the lower one first (both run from +x to +z)
+const between = (low:number[][], high:number[][]) => low.map((p, i)=>{
+    const j = (i + 1) % low.length;
+    return [p, high[i], high[j], low[j]];
+});
+
+// A pillar with a point
+function spike(foot:number[], lean:number[], wide:number, high:number, sides:number):number[][][]{
+    const turned = random(0, 6);
+    const ring = (up:number, r:number) => Array.from({length:sides}, (_, i)=>{
+        const a = turned + i / sides * Math.PI * 2, w = r * wide * random(0.85, 1.15);
+        return [foot[0] + lean[0] * up + Math.cos(a) * w, foot[1] + up * high, foot[2] + lean[1] * up + Math.sin(a) * w];
+    });
+    const low = ring(0, 1), middle = ring(random(0.55, 0.7), 0.8), tip = [foot[0] + lean[0], foot[1] + high, foot[2] + lean[1]];
+    return [...between(low, middle), ...middle.map((p, i) => [p, tip, middle[(i + 1) % sides]])];
+}
+
+// A rough slab just round the card, its edges cut off
+function iceGeometry():BufferGeometry{
+    const outline = [[1, -0.72], [1.03, 0.1], [0.98, 0.78], [0.76, 1], [0.05, 1.03], [-0.74, 0.99], [-1, 0.74], [-1.04, -0.08], [-0.99, -0.75], [-0.72, -1.01], [0.1, -1.04], [0.77, -0.99]];
+    const ring = (y:number, size:number, rough:number) => outline.map(([x, z]) => [x * size * random(1 - rough, 1 + rough), y * random(1 - rough, 1), z * size * random(1 - rough, 1 + rough)]);
+    const low = ring(0, 1, 0), middle = ring(0.62, 1, 0.012), high = outline.map(([x, z]) => [x * random(0.91, 0.95), 1, z * random(0.91, 0.95)]);
+    const block = [...between(low, middle), ...between(middle, high), high.slice().reverse()];
+    return facetGeometry(block, ([x, y, z]) => [x, Math.min(1, y), z]);
+}
+
+const rockGeometry = () => facetGeometry(spike([0, 0, 0], [random(-0.3, 0.3), random(-0.3, 0.3)], 1, 1, 5));
+
 // The effects of the cards on the board. Each resolves when it has hit, so the new numbers show at that
 // moment; what is left of it burns out by itself.
 export class CardEffects{
@@ -159,6 +207,7 @@ export class CardEffects{
             case "venom": return each(t => this.venom(t), 80);
             case "shell": return each(t => this.shell(t), 130);
             case "bullets": return each(t => this.bullets(t, from), 60);
+            case "earthquake": return this.earthquake(targets);
             default: return each(t => this.ruin(t), 60);
         }
     }
@@ -173,6 +222,7 @@ export class CardEffects{
             case "debuff": return all(t => this.debuff(t));
             case "ready": return all(t => this.ready(t, faction === "nythar" ? NATURE : faction === "aetheria" ? STAR : GOLD));
             case "stun": return all(t => source && source.name === "Hammer Quake" ? this.quake(t) : this.stun(t, faction === "ossara" ? SAND : VIOLET));
+            case "freeze": return all(t => this.freeze(t));
             case "negate": return all(t => this.puff(t));
             case "counter": return all(t => this.counter(t, faction === "nythar" ? NATURE : STAR));
             case "banish": return all(t => this.swallow(t));
@@ -653,6 +703,105 @@ export class CardEffects{
         await wait(360);
     }
 
+    // Cold air rolls in and draws together on the card; the ice itself grows when the card is told to be frozen
+    private async freeze(target:EffectTarget){
+        const S = this.stage.size;
+        this.quad("mist", {at:target.at.clone().setY(S * 0.1), size:S * 3, colors:ICE, life:1100, order:2});
+        this.sparks(target.at.clone().setY(S * 0.3), {count:26, colors:ICE, shape:"flake", spread:1.1, ring:true, swirl:4, pull:0.85, life:0.75, size:0.24, delay:0.15});
+        this.sparks(target.at.clone().setY(S * 0.2), {count:30, colors:ICE, spread:1.2, ring:true, swirl:5, pull:0.9, life:0.65, size:0.09, delay:0.15});
+        await wait(520);
+        this.quad("flash", {at:target.at.clone().setY(S * 0.2), size:S * 3, colors:ICE, life:340, order:4, facing:true, k:0.6});
+        this.quad("ring", {at:target.at, size:S * 3, colors:ICE, life:480, order:1});
+        this.stage.shake(0.0018, 180);
+    }
+
+    // The ground rumbles, tears open right across the board under the cards that are hit, and throws up
+    // rocks round them. The shaking swells until then and rolls away after it.
+    private async earthquake(targets:EffectTarget[]){
+        const S = this.stage.size;
+        const shaking = [0, 130, 260, 390].map(late => wait(late).then(()=>{
+            this.stage.shake(0.0016 + late * 0.000008, 260);
+            targets.forEach((t)=>{
+                this.jolt(t, 0.05 + late * 0.0002);
+                this.sparks(t.at, {count:9, colors:DUST, spread:1.3, out:0.5, up:1.4, gravity:-5, life:0.5, size:0.1});
+            });
+        }));
+        await Promise.all(shaking);
+        await wait(110);
+        this.stage.shake(0.013, 900);
+        // One rift for every row that is hit
+        const rows = targets.filter((t, i) => targets.findIndex(o => Math.abs(o.at.z - t.at.z) < S * 0.5) === i);
+        rows.forEach(t => this.rift(t.at));
+        targets.forEach((target)=>{
+            this.quad("flash", {at:target.at.clone().setY(S * 0.1), size:S * 4.5, colors:FIRE, life:320, order:4, facing:true, k:0.7});
+            this.quad("ring", {at:target.at, size:S * 6, colors:DUST, life:760, order:1});
+            this.rocks(target.at);
+            this.sparks(target.at, {count:44, colors:DUST, shape:"shard", spread:0.8, out:2.4, up:5, gravity:-13, life:0.95, size:0.2});
+            this.sparks(target.at, {count:20, colors:FIRE, spread:0.7, out:1.4, up:3.4, gravity:-7, life:0.8, size:0.1});
+            [[-1.1, 0.3], [1.1, 0.2], [0, 0.7], [-0.5, -0.8], [0.7, -0.7]].forEach(([x, z], i)=>{
+                wait(60 + i * 45).then(()=>this.quad("smoke", {at:target.at.clone().add(new Vector3(x * S, S * 0.2, z * S)), size:S * random(2, 2.8), colors:DUST, life:1300, order:3, facing:true, k:0.55}));
+            });
+            this.stagger(target);
+        });
+        await wait(420);
+        [0, 240].forEach(late => wait(late).then(()=>{this.stage.shake(0.004 - late * 0.00001, 420)}));
+    }
+
+    // It opens from the middle to both ends, stays, and shuts again. The cards lie over it.
+    private rift(at:Vector3){
+        const S = this.stage.size;
+        const part = this.part(RIFT_SHADER, ROCK, -20, 1);
+        (part.mesh.material as Material).depthTest = true;
+        part.mesh.quaternion.copy(FLAT);
+        part.mesh.position.copy(at).setY(S * 0.012);
+        part.mesh.scale.set(S * 9, S * 2.1, 1);
+        this.stage.tween(2300, (t)=>{
+            part.level(1 - easeIn(Math.max(0, (t - 0.55) / 0.45)));
+            part.set(easeOut(Math.min(1, t * 6)), t * 2.3);
+        }).then(part.remove);
+    }
+
+    // Jagged rocks break through round a card, leaning away from it, and sink back
+    private rocks(at:Vector3){
+        const S = this.stage.size, count = 11;
+        for(let i = 0; i < count; i++){
+            const angle = (i + random(-0.3, 0.3)) / count * Math.PI * 2;
+            // Low in front, so the numbers of the card stay free
+            const front = Math.max(0, Math.sin(angle));
+            const high = S * random(0.55, 1.05) * (1 - 0.6 * front), wide = S * random(0.17, 0.27);
+            const {mesh, material} = this.facets(rockGeometry(), ROCK_SHADER, ROCK, 0);
+            material.depthTest = material.depthWrite = true;
+            mesh.position.set(at.x + Math.cos(angle) * S * random(0.72, 0.9), -high, at.z + Math.sin(angle) * S * random(0.72, 0.86));
+            mesh.rotation.set(Math.sin(angle) * 0.45, random(0, 6), -Math.cos(angle) * 0.45, "ZXY");
+            mesh.scale.set(wide, high, wide);
+            this.stage.scene.add(mesh);
+            const late = random(0, 0.05), stays = random(0.55, 0.7);
+            material.uniforms.t.value = 1;
+            this.stage.tween(1700, (t)=>{
+                const up = easeOut(Math.min(1, Math.max(0, (t - late) / 0.09))), down = easeIn(Math.min(1, Math.max(0, (t - stays) / (0.98 - stays))));
+                mesh.position.y = high * (up - 1 - down * 1.1) - S * 0.02;
+            }).then(()=>{
+                mesh.removeFromParent();
+                mesh.geometry.dispose();
+                material.dispose();
+            });
+        }
+    }
+
+    // Thrown up by the ground, the card tips over to both sides and settles
+    private stagger(target:EffectTarget){
+        const {object, at} = target, S = this.stage.size, side = Math.random() < 0.5 ? 1 : -1;
+        this.stage.tween(900, (t)=>{
+            const left = 1 - t;
+            object.position.copy(at).setY(at.y + Math.abs(Math.sin(t * Math.PI * 3)) * S * 0.45 * left * left);
+            object.rotation.z = Math.sin(t * Math.PI * 5) * 0.2 * left * side;
+            object.rotation.x = Math.cos(t * Math.PI * 4) * 0.1 * left * (1 - left * left);
+        }).then(()=>{
+            object.position.copy(at);
+            object.rotation.set(0, 0, 0);
+        });
+    }
+
     // An attack comes to nothing
     private async puff(target:EffectTarget){
         const S = this.stage.size;
@@ -742,6 +891,47 @@ export class CardEffects{
             uniforms.gone.value = t;
             uniforms.time.value += 0.016;
         });
+    }
+
+    //the ice of a frozen card------------------------------------------------------------------
+
+    // A block of ice round a card for as long as it is frozen. It is part of the card and stays clear of its neighbours.
+    ice():{mesh:Mesh, material:ShaderMaterial}{
+        const S = this.stage.size;
+        const {mesh, material} = this.facets(iceGeometry(), ICE_SHADER, ICE, -3, {built:{value:0}});
+        mesh.scale.set(S * 0.525, S * 0.13, S * 0.525);
+        mesh.userData.mark = true;
+        return {mesh, material};
+    }
+
+    // It bursts: pieces fly off and cold air is left
+    async breakIce(at:Vector3, ice:{mesh:Mesh, material:ShaderMaterial}){
+        const S = this.stage.size, {uniforms} = ice.material, {x, y, z} = ice.mesh.scale;
+        // It trembles first
+        await this.stage.tween(220, (t)=>{
+            ice.mesh.position.x = Math.sin(t * 60) * S * 0.02;
+            uniforms.time.value += 0.05;
+        });
+        ice.mesh.visible = false;
+        ice.mesh.scale.set(x, y, z);
+        this.quad("flash", {at:at.clone().setY(S * 0.3), size:S * 3.2, colors:ICE, life:300, order:4, facing:true, k:0.7});
+        this.quad("ring", {at, size:S * 2.8, colors:ICE, life:420, order:1});
+        this.quad("mist", {at:at.clone().setY(S * 0.1), size:S * 2.6, colors:ICE, life:900, order:2});
+        this.sparks(at.clone().setY(S * 0.15), {count:46, colors:ICE, shape:"shard", spread:0.6, out:2.6, up:3, gravity:-9, life:0.8, size:0.22});
+        this.sparks(at.clone().setY(S * 0.2), {count:10, colors:ICE, shape:"flake", spread:0.7, out:0.5, up:0.7, gravity:-0.6, life:1.2, size:0.2});
+    }
+
+    // A shape with flat sides
+    private facets(geometry:BufferGeometry, fragmentShader:string, colors:Palette, order:number, more = {}){
+        const material = new ShaderMaterial({
+            uniforms:{t:{value:0}, time:{value:0}, seed:{value:Math.random() * 20}, k:{value:1}, ...this.colors(colors), ...more},
+            vertexShader:FACET_VERTEX, fragmentShader, ...this.blending(), side:FrontSide,
+        });
+        const mesh = new Mesh(geometry, material);
+        mesh.renderOrder = this.stage.order + order;
+        mesh.frustumCulled = false;
+        mesh.raycast = ()=>{};
+        return {mesh, material};
     }
 
     //the parts they are made of--------------------------------------------------------------

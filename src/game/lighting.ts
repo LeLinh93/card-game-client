@@ -165,7 +165,7 @@ function cornerTexture():Texture{
 }
 
 // Turns down the even light the project's materials take from their surroundings; returns the undo
-function dimSurroundings(scene:Scene, part:number):()=>void{
+export function dimSurroundings(scene:Scene, part:number):()=>void{
     const before = new Map<{value:number}, number>();
     scene.traverse((o)=>{
         const mesh = o as Mesh;
@@ -183,7 +183,7 @@ function dimSurroundings(scene:Scene, part:number):()=>void{
 }
 
 // Smoke that repeats without a seam: every puff is also drawn over the opposite edges
-function smokeCanvas():HTMLCanvasElement{
+export function smokeCanvas():HTMLCanvasElement{
     const size = 1024;
     const {canvas, g} = canvas2d(size);
     // The same smoke every match
@@ -212,7 +212,7 @@ function smokeCanvas():HTMLCanvasElement{
 }
 
 // Fine dust floating in the light over the board
-function makeDust(){
+export function makeDust(){
     const place = new Float32Array(DUST * 3);
     const seeds = Array.from({length:DUST}, ()=>({x:(Math.random() - 0.5) * 0.4, y:0.01 + Math.random() * 0.12, z:-0.14 + Math.random() * 0.24, phase:Math.random() * 7}));
     const geometry = new BufferGeometry();

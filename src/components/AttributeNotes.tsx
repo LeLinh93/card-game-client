@@ -18,7 +18,7 @@ function loadAttributes():Promise<Attribute[]>{
 }
 
 // A keyword of the card's text, not an attribute of the card
-const PROTECTION:Attribute = {name:"protection", des:"Negates the damage of the next hits: the number is how many. Each time this card attacks, it loses 1 Protection."};
+const PROTECTION:Attribute = {name:"protection", des:"Negates the damage of the next hits: the number is how many. Each time a protected card attacks, it loses 1 Protection."};
 
 function useNotes(names:string[], text:string):Attribute[]{
     const [list, setList] = useState(known);

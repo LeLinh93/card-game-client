@@ -104,6 +104,11 @@ export function stunTurns(card:GameCard):number{
     return stun ? stun.turns : 0;
 }
 
+// Frozen: stunned in a block of ice
+export function isFrozen(card:GameCard):boolean{
+    return !!card && (card.buffs || []).some(b => b.name === "stun" && b.frozen);
+}
+
 // Blood Offering: playing the card, its owner may destroy some of their units to make it cost less
 export const OFFERING = "blood offering";
 
@@ -156,7 +161,7 @@ export interface EffectSource{
 }
 
 // A skill does something else to these cards, only for show: "heal", "protect", "buff", "debuff", "ready",
-// "stun", "negate", "counter", "destroy", "banish", "shapeshift" (into the card "to") or "raise" (it has
+// "stun", "freeze", "negate", "counter", "destroy", "banish", "shapeshift" (into the card "to") or "raise" (it has
 // just been summoned from the graveyard)
 export interface SkillEffectMessage{
     kind:string;

@@ -19,14 +19,17 @@ const LINE = SQUARE_SIZE / 256;
 // The emblems along the bottom of a field card: their height and centre, the middle of their number
 // (all as parts of the square) and the number's size
 const EMBLEMS = [
-    {image:attackEmblem, height:0.255, x:0.16, y:0.85, text:0.853},
-    {image:defenseEmblem, height:0.25, x:0.5, y:0.853, text:0.843},
-    {image:healthEmblem, height:0.265, x:0.84, y:0.845, text:0.868},
+    {image:attackEmblem, height:0.255, x:0.16, y:0.85, text:0.855},
+    {image:defenseEmblem, height:0.25, x:0.5, y:0.853, text:0.855},
+    {image:healthEmblem, height:0.265, x:0.84, y:0.845, text:0.855},
 ];
 const NUMBER_SIZE = 0.185;
 // The health of a wounded card
 const WOUNDED = "#ffb35c";
 let emblems:Promise<HTMLImageElement[]> = null;
+
+// The browser only loads a font when something on the page uses it, so what is drawn asks for it first
+const cardFont = () => Promise.all([document.fonts.load("bold 40px GWENT"), document.fonts.load("40px GWENT")]).catch(()=>{});
 
 function loadEmblems():Promise<HTMLImageElement[]>{
     if(!emblems){
@@ -86,7 +89,7 @@ export interface FieldBand{
 export function fieldSquareCanvas(imagePath:string, stats:{attack:number, defense:number, health:number, wounded?:boolean}, negated = false, band:FieldBand = null, counters = 0):Promise<HTMLCanvasElement>{
     return cached("field:" + imagePath + ":" + (stats ? [stats.attack, stats.defense, stats.health, stats.wounded].join("/") : "") + (negated ? ":negated" : "") + (band ? ":" + band.text : "") + (counters ? ":c" + counters : ""), async ()=>{
         const picture = imagePath ? await squareCanvas(imagePath) : null;
-        await document.fonts.ready;
+        await cardFont();
         const canvas = document.createElement("canvas");
         canvas.width = canvas.height = SQUARE_SIZE;
         const g = canvas.getContext("2d");
@@ -268,7 +271,7 @@ async function draw(card:CardFace, sharp:number):Promise<HTMLCanvasElement>{
     try{
         flushSync(()=>{root.render(createElement(CardView, {card}))});
         await Promise.all(Array.from(holder.querySelectorAll("img")).map(img => img.decode().catch(()=>{})));
-        await document.fonts.ready;
+        await cardFont();
         return await toCanvas(holder.firstElementChild as HTMLElement, {width:CARD_WIDTH, height:CARD_HEIGHT, pixelRatio:sharp, cacheBust:false});
     }
     finally{

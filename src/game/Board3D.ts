@@ -5,13 +5,14 @@ import {
 import {Engine3D} from "./Engine3D";
 import {lightScene} from "./lighting";
 import {paintBoard} from "./boardArt";
-import {backImage, avatarImage, Look, squareBackImage} from "../looks";
+import type {PaintedBoard} from "./paintedBoard";
+import {avatarCutout, backImage, avatarImage, Look, squareBackImage} from "../looks";
 import {canvasOf, cardCanvas, deckCanvas, FieldBand, fieldSquareCanvas, loadImage, squareCanvas, squareFrom} from "./cardTexture";
 import {CardFace, HAS_STATS} from "../components/CardView";
 import {cracks, shockwave} from "./cracks";
 import {Hero, heroOf, heroVideo} from "./heroes";
 import {CardEffects, damageTheme, destroyTheme, EffectTarget} from "./cardEffects";
-import {canAttack, canUseActive, EffectSource, GameCard, isKnown, SkillDamageMessage, SkillEffectMessage, stunTurns} from "./protocol";
+import {canAttack, canUseActive, EffectSource, GameCard, isFrozen, isKnown, SkillDamageMessage, SkillEffectMessage, stunTurns} from "./protocol";
 
 // Assets of the threngine project
 const CARD_GEOMETRY = "75lh4pn8";    // "cardGame": the meshes Card_Front and Card_Back
@@ -26,6 +27,9 @@ const DECKS = {player:"Deck1", opponent:"Deck"};
 // Where a deck's texture has the card back, in parts of its height, and below it the strip for the cards' edges
 const DECK_BACK = {top:0.025, bottom:0.87};
 const AVATARS = ["Avatar1", "Avatar2"];
+const GLASS = ["glass", "glass001"];
+// The board is the painted vampire castle; ?board=classic in the address still shows the old one
+const PAINTED = new URLSearchParams(window.location.search).get("board") !== "classic";
 // The sphere's two halves (Sphere, Sphere001) open and close under it; "Sphere_gizmo" has no meshes
 const SPHERE = "gate_gizmo";
 // Each player's portal, in the corner of their side: an attacker dropped on the opponent's attacks
@@ -155,6 +159,8 @@ interface FieldCard{
     marks:Partial<Record<Mark, Mesh>>;
     // The dome over it while it has Protection
     shield?:{mesh:Mesh, material:ShaderMaterial};
+    // The block of ice round it while it is frozen
+    ice?:{mesh:Mesh, material:ShaderMaterial};
 }
 
 const easeInOut = (t:number) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -164,6 +170,31 @@ const FACING_CAMERA = new Quaternion().setFromEuler(new Euler(Math.PI / 2, 0, 0)
 const BACK_TO_CAMERA = new Quaternion().setFromEuler(new Euler(-Math.PI / 2, 0, 0));
 const FACE_DOWN = new Quaternion().setFromEuler(new Euler(0, 0, Math.PI));
 const FLAT = new Quaternion();
+
+// The SquareCard model has wrong picture coordinates at the round corners of both faces, which bent the
+// picture there, and the health number with it. They follow from where the points lie (faces along Z).
+function straightenPicture(template:Object3D){
+    const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+    template.traverse((child)=>{
+        const geometry = (child as Mesh).geometry as BufferGeometry;
+        if(!geometry || !geometry.attributes.uv){
+            return;
+        }
+        const {position, uv} = geometry.attributes;
+        geometry.computeBoundingBox();
+        const {min, max} = geometry.boundingBox;
+        const corners = geometry.index ? geometry.index.count : position.count;
+        for(let i = 0; i < corners; i += 3){
+            const points = [i, i + 1, i + 2].map(k => geometry.index ? geometry.index.getX(k) : k);
+            [a, b, c].forEach((p, k) => p.fromBufferAttribute(position as BufferAttribute, points[k]));
+            const side = b.sub(a).cross(c.sub(a)).normalize();
+            if(Math.abs(side.z) > 0.9){
+                points.forEach(k => uv.setXY(k, (position.getX(k) - min.x) / (max.x - min.x), (position.getY(k) - min.y) / (max.y - min.y)));
+            }
+        }
+        uv.needsUpdate = true;
+    });
+}
 
 const unlit = (params = {}) => new MeshBasicMaterial({toneMapped:false, ...params});
 
@@ -228,6 +259,7 @@ export class Board3D{
     private unlight:()=>void = null;
     // The same for our paintings
     private unpaint:()=>void = null;
+    private painted:PaintedBoard = null;
 
     // Loads the card models, lights the scene and finds the decks, sphere and counters; call once the scene is up
     async prepare(){
@@ -245,6 +277,7 @@ export class Board3D{
             child.scale.multiplyScalar(SQUARE_SCALE);
             child.position.multiplyScalar(SQUARE_SCALE);
         });
+        straightenPicture(squareTemplate);
         this.squareTemplate = squareTemplate;
         this.cardLength = new Box3().setFromObject(cardTemplate).getSize(new Vector3()).z;
         const square = new Box3().setFromObject(squareTemplate);
@@ -267,7 +300,17 @@ export class Board3D{
                 }
             });
         });
-        if(!this.stopped){
+        GLASS.map(name => this.scene.getObjectByName(name)).filter(Boolean).forEach((glass)=>{glass.visible = false});
+        if(!this.stopped && PAINTED){
+            const board = await import("./paintedBoard").then(m => m.paintedBoard(this.engine));
+            if(this.stopped){
+                board.stop();
+            }
+            else{
+                this.painted = board;
+            }
+        }
+        else if(!this.stopped){
             this.unlight = lightScene(this.engine);
             // Without the paintings the project's own textures stay
             await paintBoard(this.scene).then((undo)=>{
@@ -291,7 +334,7 @@ export class Board3D{
     // Gives a side its player's card back (the deck, the cards in flight and face down) and avatar;
     // call before the side's first card moves
     async setLook(side:Side, look:Look){
-        const [back, square, avatar] = await Promise.all([backImage(look.cardBack), squareBackImage(look.cardBack), avatarImage(look.avatar)]
+        const [back, square, avatar] = await Promise.all([backImage(look.cardBack), squareBackImage(look.cardBack), this.painted ? avatarCutout(look.avatar) : avatarImage(look.avatar)]
             // A picture that doesn't load must not hold up the match: that part stays as it is
             .map(src => loadImage(src).catch((e):HTMLImageElement=>{
                 console.log("picture failed", src, e);
@@ -310,6 +353,10 @@ export class Board3D{
             this.squareBackMaterials[side] = unlit({map:this.texture(squareFrom(square))});
         }
         if(!avatar){
+            return;
+        }
+        if(this.painted){
+            this.painted.setAvatar(side, avatar);
             return;
         }
 
@@ -344,6 +391,8 @@ export class Board3D{
     stop(){
         this.stopped = true;
         // The other way round than they were put on: both change the same materials
+        this.painted?.stop();
+        this.painted = null;
         this.unpaint?.();
         this.unpaint = null;
         this.unlight?.();
@@ -920,7 +969,9 @@ export class Board3D{
         this.showMark(fieldCard, "hero", shown && !!card.hero);
         this.showMark(fieldCard, "dim", mine && (card.type === "unit" || card.type === "structure") && card.attack > 0 && !canAttack(card));
         this.showMark(fieldCard, "active", mine && this.yourTurn && canUseActive(card));
-        this.showMark(fieldCard, "stun", shown && stunTurns(card) > 0);
+        const frozen = shown && isFrozen(card);
+        this.showMark(fieldCard, "stun", shown && stunTurns(card) > 0 && !frozen);
+        this.showIce(fieldCard, frozen);
         this.showShield(fieldCard, shown && (card.buffs || []).some(b => b.name === "protection"));
     }
 
@@ -942,6 +993,33 @@ export class Board3D{
         const made = fieldCard.shield = this.effects.shield();
         fieldCard.object.add(made.mesh);
         this.tween(620, (t)=>{made.material.uniforms.built.value = t});
+        if(this.markFrame === null){
+            this.markFrame = requestAnimationFrame(this.pulseMarks);
+        }
+    }
+
+    // A frozen card stands in a block of ice, which grows round it and bursts when it thaws
+    private showIce(fieldCard:FieldCard, on:boolean){
+        const ice = fieldCard.ice;
+        if(on === !!ice){
+            return;
+        }
+        if(!on){
+            fieldCard.ice = null;
+            this.effects.breakIce(fieldCard.object.position.clone(), ice).then(()=>{
+                ice.mesh.removeFromParent();
+                ice.mesh.geometry.dispose();
+                ice.material.dispose();
+            });
+            return;
+        }
+        const made = fieldCard.ice = this.effects.ice();
+        fieldCard.object.add(made.mesh);
+        const high = made.mesh.scale.y;
+        this.tween(750, (t)=>{
+            made.material.uniforms.built.value = t;
+            made.mesh.scale.y = high * (0.25 + 0.75 * easeInOut(t));
+        });
         if(this.markFrame === null){
             this.markFrame = requestAnimationFrame(this.pulseMarks);
         }
@@ -1115,7 +1193,7 @@ export class Board3D{
     private pulseMarks = (now:number)=>{
         const lit = (mark:Mark) => (["player", "opponent"] as Side[]).some(side => (["front", "back"] as Row[]).some(row =>
             this.field[side][row].some(f => f && f.marks[mark] && f.marks[mark].visible)));
-        let shielded = false;
+        let living = false;
         this.markMaterials.hero.opacity = 0.75 + 0.25 * Math.sin(now / 320);
         this.markMaterials.active.opacity = 0.8 + 0.2 * Math.sin(now / 200);
         (["player", "opponent"] as Side[]).forEach(side => (["front", "back"] as Row[]).forEach(row => this.field[side][row].forEach((f)=>{
@@ -1124,10 +1202,14 @@ export class Board3D{
             }
             if(f && f.shield){
                 f.shield.material.uniforms.time.value = now / 1000 % 1000;
-                shielded = true;
+                living = true;
+            }
+            if(f && f.ice){
+                f.ice.material.uniforms.time.value = now / 1000 % 1000;
+                living = true;
             }
         })));
-        this.markFrame = !this.stopped && (lit("hero") || lit("active") || lit("stun") || shielded) ? requestAnimationFrame(this.pulseMarks) : null;
+        this.markFrame = !this.stopped && (lit("hero") || lit("active") || lit("stun") || living) ? requestAnimationFrame(this.pulseMarks) : null;
     }
 
     // A thin gold line just inside the card's edge, in the gold of the hand cards' frame (much thinner)

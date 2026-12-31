@@ -285,6 +285,15 @@ void main(){
         core = plus;
         light = plus * 1.1 + exp(-r * r * 5.0) * 0.4;
     }
+    else if(shape == 6){
+        // A snowflake: six arms, each with two pairs of twigs
+        float arm = mod(atan(q.y, q.x) + 0.5236, 1.0472) - 0.5236;
+        vec2 f = vec2(cos(arm), abs(sin(arm))) * r;
+        float twig = min(abs(f.y - (f.x - 0.34) * 1.2) + step(f.x, 0.34) + step(0.58, f.x), abs(f.y - (f.x - 0.6) * 1.2) + step(f.x, 0.6) + step(0.76, f.x));
+        core = smoothstep(0.075, 0.03, min(f.y, twig)) * step(r, 0.88);
+        light = core * 1.2 + exp(-r * r * 5.0) * 0.3;
+        cover = core * 0.5;
+    }
     else{
         float shard = smoothstep(0.04, 0.0, abs(q.x) * 1.9 + abs(q.y) - 0.85);
         core = shard * step(0.0, q.x) * 0.6;
@@ -293,4 +302,89 @@ void main(){
     }
     float fade = smoothstep(0.0, 0.08, vAge) * (1.0 - smoothstep(0.55, 1.0, vAge));
     gl_FragColor = screen(mix(c2, c1, clamp(core, 0.0, 1.0)) * light, cover) * fade;
+}`;
+
+// Things with flat sides standing on the board: the block of ice round a frozen card, and the rocks the
+// earthquake throws up. "place" is where a point lies on the block (across and deep -1 to 1, up 0 to 1).
+export const FACET_VERTEX = `
+attribute vec3 place;
+varying vec3 vPlace, vSide, vView;
+void main(){
+    vPlace = place;
+    vSide = normalize(mat3(modelMatrix) * normal);
+    vec4 world = modelMatrix * vec4(position, 1.0);
+    vView = normalize(cameraPosition - world.xyz);
+    gl_Position = projectionMatrix * viewMatrix * world;
+}`;
+
+const FACET_HEAD = HEAD.replace("varying vec2 vUv;", "varying vec3 vPlace, vSide, vView;") + `
+// The light comes from the upper left
+float lit(){ return clamp(dot(normalize(vSide), normalize(vec3(-0.55, 0.75, -0.35))), 0.0, 1.0); }
+`;
+
+// Clear in the middle and over the numbers at the front, white with frost towards the edges.
+// built: how far it has grown in from the edges
+export const ICE_SHADER = FACET_HEAD + `
+uniform float built;
+void main(){
+    vec2 p = vPlace.xz;
+    float top = smoothstep(0.75, 0.95, vSide.y);
+    float edge = max(abs(p.x), abs(p.y));
+    float n = fbm(p * 3.2 + seed), fine = noise(p * 26.0 + seed);
+    // Frost grows in from the edges like ferns
+    float frost = smoothstep(0.6, 1.12, edge + (n - 0.5) * 0.75);
+    float fern = pow(1.0 - abs(2.0 * fbm(p * 5.5 + vec2(seed, n * 2.0)) - 1.0), 9.0);
+    // Two cracks deep inside, shifted by where one looks from
+    vec2 q = p + vView.xz * 0.25;
+    float crack = line(q.x * 0.75 + q.y * 0.5 - 0.22 + (noise(q * 4.0 + seed) - 0.5) * 0.45, 0.018) + line(q.x * 0.5 - q.y * 0.9 - 0.3 + (noise(q * 5.0 - seed) - 0.5) * 0.4, 0.014);
+    // The strip with the numbers stays clear
+    float strip = top * smoothstep(0.3, 0.5, p.y) * (1.0 - smoothstep(0.86, 0.98, p.y)) * (1.0 - smoothstep(0.88, 1.0, abs(p.x)));
+    crack *= 1.0 - strip;
+    fern *= 1.0 - strip;
+    frost *= 1.0 - 0.75 * strip;
+    // A gleam runs over it now and then
+    float gleam = line(fract((p.x * 0.35 - p.y * 0.25) - time * 0.16) - 0.5, 0.055) * (0.6 + 0.4 * fine);
+    float glint = pow(max(0.0, sin(time * 2.3 + hash(floor(p * 13.0) + seed) * 40.0)), 30.0) * step(0.93, hash(floor(p * 13.0) + 3.7)) * smoothstep(0.5, 0.1, length(fract(p * 13.0) - 0.5));
+    float light = lit(), rim = pow(1.0 - clamp(dot(normalize(vSide), normalize(vView)), 0.0, 1.0), 2.0);
+    float white = top * (frost * 0.75 + fern * 0.6 * (0.5 + frost) + crack * 0.5) + (1.0 - top) * (0.22 + 0.55 * light + 0.35 * n * vPlace.y + 0.3 * rim);
+    float cover = top * (0.2 + 0.55 * frost + 0.3 * fern + 0.35 * clamp(crack, 0.0, 1.0)) * (1.0 - 0.5 * strip) + (1.0 - top) * (0.5 + 0.25 * light);
+    vec3 color = mix(c3, c2, clamp(white * 1.5, 0.0, 1.0));
+    color = mix(color, c1, clamp(white * 1.2 - 0.35 + gleam * 0.7 + glint, 0.0, 1.0));
+    // It shuts from the edges to the middle, with a bright border while it grows
+    float shut = 1.0 - edge * 0.85 + (n - 0.5) * 0.35 + (1.0 - top) * (vPlace.y - 0.6) * 0.4;
+    float there = smoothstep(0.0, 0.06, built * 1.35 - shut);
+    float border = line(built * 1.35 - shut, 0.07) * (1.0 - smoothstep(0.85, 1.0, built));
+    float glow = gleam * 0.55 * (0.4 + 0.6 * top) + glint * 1.3 + border * 1.2;
+    gl_FragColor = screen(color * cover * (0.75 + white * 0.6) + c1 * glow, cover) * vec4(vec3(there), there);
+}`;
+
+// Bare rock with layers: each side its own brightness
+export const ROCK_SHADER = FACET_HEAD + `
+void main(){
+    float n = fbm(vPlace.xy * 5.0 + seed), layer = smoothstep(0.35, 0.65, noise(vec2(vPlace.y * 9.0 + n * 1.5, seed)));
+    float light = 0.28 + 0.85 * lit();
+    vec3 color = mix(c2, c1, layer * 0.45 + n * 0.35) * light;
+    // Lit by the glow in the ground at its foot
+    color = mix(c3, color, smoothstep(0.0, 0.45, vPlace.y + 0.15));
+    gl_FragColor = screen(color, 1.0) * t;
+}`;
+
+// The ground tears open: x runs along the rift. t: how far it is open. k: how much of it is left
+export const RIFT_SHADER = HEAD + `
+void main(){
+    float x = vUv.x * 2.0 - 1.0, y = vUv.y * 2.0 - 1.0;
+    float way = (noise(vec2(vUv.x * 9.0, seed)) - 0.5) * 0.75 + (noise(vec2(vUv.x * 27.0, seed + 4.0)) - 0.5) * 0.3;
+    float rough = (noise(vec2(vUv.x * 60.0, y * 5.0 + seed)) - 0.5) * 0.07;
+    float reach = smoothstep(0.0, 0.18, t * 1.2 - abs(x));
+    float wide = (0.05 + 0.27 * pow(1.0 - abs(x), 0.7)) * reach * k;
+    float d = y - way + rough;
+    float open = smoothstep(0.02, -0.02, abs(d) - wide) * step(0.004, wide);
+    // Broken earth along both sides; the far wall of the rift is seen, glowing deep down
+    float lip = smoothstep(wide + 0.16 * reach * k, wide, abs(d) + (noise(vec2(vUv.x * 40.0, y * 9.0)) - 0.5) * 0.1) * step(0.004, wide) * (1.0 - open);
+    float depth = clamp((d + wide) / max(0.001, 2.0 * wide), 0.0, 1.0);
+    vec3 inside = mix(c2 * (0.6 + 0.5 * noise(vec2(vUv.x * 50.0, y * 14.0))), vec3(0.015, 0.008, 0.005), smoothstep(1.0, 0.72, depth));
+    inside += c3 * line(depth - 0.3, 0.3) * (0.5 + 0.7 * fbm(vec2(vUv.x * 14.0 - time, y * 3.0))) * 0.9;
+    vec3 earth = mix(c2 * 0.7, c1 * 0.85, smoothstep(0.35, 0.7, noise(vec2(vUv.x * 70.0, y * 16.0))));
+    float cover = max(open, lip * 0.9);
+    gl_FragColor = screen(mix(earth * lip * 0.9, inside, open), cover);
 }`;

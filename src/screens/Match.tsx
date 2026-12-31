@@ -9,7 +9,7 @@ import {Engine3D} from "../game/Engine3D";
 import {Board3D, DragKind, DropTarget, Row, Side} from "../game/Board3D";
 import {Connection} from "../game/connection";
 import {ActionQueue, wait} from "../game/actionQueue";
-import {canAttack, canUseActive, countersText, DrawCardMessage, GameCard, isKnown, OFFERING, PlayerState, SelectionMessage, SkillDamageMessage, SkillEffectMessage, StartGameMessage, StateMessage, stunTurns} from "../game/protocol";
+import {canAttack, canUseActive, countersText, DrawCardMessage, GameCard, isFrozen, isKnown, OFFERING, PlayerState, SelectionMessage, SkillDamageMessage, SkillEffectMessage, StartGameMessage, StateMessage, stunTurns} from "../game/protocol";
 import {hasScene, playSummon, prepareSummon, PlayingSummon} from "../game/playSummon";
 import {HEROES, heroOf, heroVideo} from "../game/heroes";
 import {Hand, handCardRect, HandCard} from "../components/Hand";
@@ -115,7 +115,7 @@ function canPlace(state:PlayerState, card:GameCard, row:Row, index:number):boole
 // What a field card's band means, under the card shown on the left
 function fieldNote(card:GameCard):string{
     const turns = stunTurns(card);
-    const stunned = turns > 0 ? "Stunned: it can't attack or use Active skills for " + turns + (turns === 1 ? " turn." : " turns.") : "";
+    const stunned = turns > 0 ? (isFrozen(card) ? "Frozen" : "Stunned") + ": it can't attack or use Active skills for " + turns + (turns === 1 ? " turn." : " turns.") : "";
     const counters = countersText(card);
     return [counters ? "It has " + counters + "." : "", stunned].filter(t => t).join(" ");
 }
@@ -863,10 +863,14 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
             }
         };
         // The board fits itself to the new size first
-        const later = ()=>{requestAnimationFrame(place)};
+        let frame = 0;
+        const later = ()=>{frame = requestAnimationFrame(place)};
         place();
         window.addEventListener("resize", later);
-        return ()=>{window.removeEventListener("resize", later)};
+        return ()=>{
+            cancelAnimationFrame(frame);
+            window.removeEventListener("resize", later);
+        };
     }, [loaded.scene, loaded.started]);
 
     // Targets the card under the pointer, if the skill can

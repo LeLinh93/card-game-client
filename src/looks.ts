@@ -29,5 +29,7 @@ const PICTURES = import.meta.glob("./img/looks/*.webp", {eager:true, query:"?url
 const picture = (name:string, other:string) => PICTURES["./img/looks/" + name + ".webp"] || PICTURES["./img/looks/" + other + ".webp"];
 
 export const avatarImage = (id:string) => picture("avatar_" + id, "avatar_" + DEFAULT_LOOK.avatar);
+// The avatar without its background, for a ring it stands out of
+export const avatarCutout = (id:string) => picture("cutout_" + id, "cutout_" + DEFAULT_LOOK.avatar);
 export const backImage = (id:string) => picture("back_" + id, "back_" + DEFAULT_LOOK.cardBack);
 export const squareBackImage = (id:string) => picture("backsq_" + id, "backsq_" + DEFAULT_LOOK.cardBack);
