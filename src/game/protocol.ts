@@ -70,6 +70,8 @@ export interface StateMessage{
 
 export interface StartGameMessage extends StateMessage{
     isTurn:boolean;
+    // The pictures of the player's own cards, to load before the match shows
+    pictures?:string[];
 }
 
 // isTurn: the card was drawn by this player (it is shown), or by the opponent (hidden)

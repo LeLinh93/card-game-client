@@ -23,15 +23,16 @@ export const HAS_STATS = ["unit", "structure", "equip"];
 export type CardFace = Pick<Card, "name" | "type" | "resources" | "description" | "header" | "attack" | "defense" | "health" | "imagePath" | "hero">;
 
 // A card drawn on the card-website template. It is 400px wide; shrink it with the "scale" prop.
+// lazy: the picture is only loaded when the card is about to come on screen (for long lists)
 // negated: a red X over the whole description (a Unique card whose effects are negated)
-export function CardView(props:{card:CardFace, scale?:number, negated?:boolean}){
+export function CardView(props:{card:CardFace, scale?:number, negated?:boolean, lazy?:boolean}){
     const card = props.card;
     const stats = HAS_STATS.includes(card.type);
     return(
         <div className="card-scale" style={{zoom:props.scale || 1}}>
             <div className="card-rep-holder">
                 <img className="card-rep" src={frameOf(card.type)} alt=""/>
-                <img className="card-image" src={imageUrl(card.imagePath)} alt=""/>
+                <img className="card-image" loading={props.lazy ? "lazy" : "eager"} decoding="async" src={imageUrl(card.imagePath)} alt=""/>
                 <CardName name={card.name}/>
                 <span className="card-header">{card.header}</span>
                 {card.type === "unit" && card.hero ? <HeroCrown/> : null}

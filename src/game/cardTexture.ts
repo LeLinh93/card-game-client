@@ -207,6 +207,17 @@ function drawNegated(g:CanvasRenderingContext2D){
     });
 }
 
+// Fetches a card's picture into the browser's cache, for when the card is shown
+export function preloadPicture(imagePath:string):Promise<void>{
+    return new Promise((resolve, reject)=>{
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = ()=>{resolve()};
+        img.onerror = ()=>{reject(new Error("no picture " + imagePath))};
+        img.src = imageUrl(imagePath);
+    });
+}
+
 export function loadImage(src:string):Promise<HTMLImageElement>{
     const img = new Image();
     img.src = src;

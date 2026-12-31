@@ -63,7 +63,7 @@ export function CardBrowser(props:{cards:Card[], meta:Metadata, hint:string, bad
                                      props.onRightClick(card);
                                  }
                              }}>
-                            <WithAttributeNotes attributes={card.attribute} text={card.description}><CardView card={card} scale={0.5}/></WithAttributeNotes>
+                            <WithAttributeNotes attributes={card.attribute} text={card.description}><CardView card={card} scale={0.5} lazy/></WithAttributeNotes>
                             {badge ? <span className="card-count">{badge}</span> : null}
                         </div>
                     )

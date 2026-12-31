@@ -78,8 +78,9 @@ function post(path:string, fields:Record<string, string>):Promise<any>{
     return send(path, {method:"POST", body:new URLSearchParams(fields)});
 }
 
+// A card's picture, in the size the game shows it
 export function imageUrl(imagePath:string):string{
-    return endpoint + "/" + imagePath;
+    return endpoint + "/small/" + imagePath;
 }
 
 export const api = {

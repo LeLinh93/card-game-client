@@ -20,7 +20,7 @@ import {SkillLog, SkillLogEntry} from "../components/SkillLog";
 import {GraveyardList} from "../components/GraveyardList";
 import {Mode} from "./Home";
 import {LOADING_FADE, MatchLoading} from "../components/MatchLoading";
-import {cardCanvas, squareCanvas} from "../game/cardTexture";
+import {cardCanvas, preloadPicture, squareCanvas} from "../game/cardTexture";
 
 // Time between two cards leaving the deck when several are drawn in a row
 const DRAW_GAP = 160;
@@ -337,6 +337,8 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
             msg.player.backline.concat(msg.opponent.backline).filter(card => card && isKnown(card) && card.imagePath).forEach((card)=>{
                 pictures.push(squareCanvas(card.imagePath));
             });
+            // The rest of the player's deck, so a drawn card has its picture at once
+            (msg.pictures || []).forEach((path)=>{pictures.push(preloadPicture(path))});
             const all = Promise.all(pictures.map(p => p.catch(()=>{})));
             return Promise.race([all, wait(OPENING_WAIT_LIMIT)]);
         };
@@ -366,7 +368,6 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
         c.on("startGame", (msg:StartGameMessage)=>{
             // The loading screen stays until the opening cards' pictures are drawn, so the hands
             // fly in as soon as it fades
-            Object.values(HEROES).forEach(hero => {heroVideo(hero)});
             queue.add(async ()=>{
                 const looks = {player:msg.player.look || DEFAULT_LOOK, opponent:msg.opponent.look || DEFAULT_LOOK};
                 await Promise.all([prepareOpening(msg), b.setLook("player", looks.player), b.setLook("opponent", looks.opponent)]);
@@ -377,6 +378,15 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
                     setLoaded(l => ({...l, started:true}));
                     props.onStart();
                     await wait(LOADING_FADE);
+                    // The heroes in the player's hand load at once; the others one after the other, in case the opponent plays one
+                    (async ()=>{
+                        for(const hero of Object.values(HEROES)){
+                            if(left){
+                                return;
+                            }
+                            await heroVideo(hero);
+                        }
+                    })();
                 }
             });
             queue.add(async ()=>{

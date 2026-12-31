@@ -17,7 +17,7 @@ export function CardPicker(props:{message:string, cards:GameCard[], picked:strin
                         return(
                             <button key={card.id} className={picked ? "picker-card picked" : "picker-card"} aria-pressed={picked}
                                     onClick={()=>{props.onToggle(card)}}>
-                                <WithAttributeNotes attributes={card.attribute} text={card.description}><CardView card={card} scale={0.45}/></WithAttributeNotes>
+                                <WithAttributeNotes attributes={card.attribute} text={card.description}><CardView card={card} scale={0.45} lazy/></WithAttributeNotes>
                             </button>
                         )
                     })}
