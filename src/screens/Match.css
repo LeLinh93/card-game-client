@@ -217,6 +217,11 @@
     line-height: 1.12;
 }
 
+/* A whole effect text of three lines */
+.match-long {
+    font-size: clamp(12px, calc(var(--pick-h, 42px) * 0.27), 15px);
+}
+
 .match-pick button {
     padding: 4px 14px;
     font-family: var(--font-body);

@@ -6,6 +6,7 @@ import {Engine3D} from "./Engine3D";
 import {lightScene} from "./lighting";
 import {paintBoard} from "./boardArt";
 import type {PaintedBoard} from "./paintedBoard";
+import {playSound} from "../sounds";
 import {avatarCutout, backImage, avatarImage, Look, squareBackImage} from "../looks";
 import {canvasOf, cardCanvas, deckCanvas, FieldBand, fieldSquareCanvas, loadImage, squareCanvas, squareFrom} from "./cardTexture";
 import {CardFace, HAS_STATS} from "../components/CardView";
@@ -75,6 +76,8 @@ const ATTACK_HEIGHT = 0.02;
 const BOLT_GLOW = 0.008;
 const BOLT_CORE = 0.0018;
 const LIGHTNING_TIME = 350;
+const BLUE_BOLT = {glow:0x2f6dff, core:0xe4f4ff, flash:0x6fb2ff};
+const GREEN_BOLT = {glow:0x1fe03a, core:0xe6ffd8, flash:0x5dff6a};
 const LIGHTNING_SHAKE = 0.006;
 const ARROW_LENGTH = 0.03;
 const ARROW_FLIGHT = 90;
@@ -222,7 +225,7 @@ export class Board3D{
     // The middle of each tombstone, where the comets go
     private tombstones:Record<Side, Vector3> = {player:null, opponent:null};
     // The glow over the opponent's portal: off, open (the field is empty) or aimed at
-    private portalGlow:{mesh:Mesh, level:number} = null;
+    private portalGlow:{show:(strength:number)=>void, level:number} = null;
     private counters:Record<Side, {canvas:HTMLCanvasElement, texture:Texture, value:number}> = {player:null, opponent:null};
     // The number of cards left, on top of each deck
     private deckCounters:Record<Side, {canvas:HTMLCanvasElement, texture:Texture, value:number}> = {player:null, opponent:null};
@@ -460,6 +463,7 @@ export class Board3D{
     // otherwise from the hand), cards that left are taken away. Resolves once all are in place.
     async syncField(side:Side, frontline:GameCard[], backline:GameCard[], fromDeck = false){
         const moves:Promise<void>[] = [];
+        const before = new Set(this.field[side].front.concat(this.field[side].back).filter(c => c).map(c => c.cardID));
         for(const row of ["front", "back"] as Row[]){
             const cards = row === "front" ? frontline : backline;
             for(let i = 0; i < 5; i++){
@@ -479,6 +483,10 @@ export class Board3D{
                 }
                 const placed = this.placeCard(side, row, i, card, fromDeck);
                 moves.push(placed);
+                // The header is "Vampire.Knight.Blutstein"
+                if(card.hero && !card.isHidden && !before.has(card.id) && (card.header || "").split(".").includes("Vampire")){
+                    placed.then(()=>{this.effects.bats(this.slotPosition(side, row, i))});
+                }
                 if(fromDeck){
                     await wait(120);
                 }
@@ -1721,7 +1729,7 @@ export class Board3D{
         });
         if(this.portalGlow && this.portalGlow.level > 0){
             any = true;
-            (this.portalGlow.mesh.material as MeshBasicMaterial).opacity = this.portalGlow.level * (0.7 + 0.3 * Math.sin(now / 220));
+            this.portalGlow.show(this.portalGlow.level * (0.7 + 0.3 * Math.sin(now / 220)));
         }
         this.glowFrame = any && !this.stopped ? requestAnimationFrame(this.shimmer) : null;
     }
@@ -1830,20 +1838,29 @@ export class Board3D{
             if(level <= 0){
                 return;
             }
-            const size = PORTAL_REACH * 2.6;
-            const geometry = new PlaneGeometry(size, size);
-            geometry.rotateX(-Math.PI / 2);
-            const mesh = new Mesh(geometry, unlit({map:this.ringTexture(), color:GLOW_RED, transparent:true, blending:AdditiveBlending, depthTest:false, depthWrite:false}));
-            mesh.position.copy(portal).setY(portal.y + 0.006);
-            mesh.renderOrder = RENDER_ORDER - 1;
-            this.scene.add(mesh);
-            this.portalGlow = {mesh, level:0};
+            // The outline of the avatar itself; the old board has no cut-out avatars, so there a ring lights up
+            this.portalGlow = {show:this.painted ? strength => this.painted.setGlow("opponent", strength) : this.portalRing(portal), level:0};
         }
         this.portalGlow.level = level;
-        this.portalGlow.mesh.visible = level > 0;
+        this.portalGlow.show(level);
         if(level > 0 && this.glowFrame === null){
             this.glowFrame = requestAnimationFrame(this.shimmer);
         }
+    }
+
+    private portalRing(portal:Vector3):(strength:number)=>void{
+        const size = PORTAL_REACH * 2.6;
+        const geometry = new PlaneGeometry(size, size);
+        geometry.rotateX(-Math.PI / 2);
+        const material = unlit({map:this.ringTexture(), color:GLOW_RED, transparent:true, blending:AdditiveBlending, depthTest:false, depthWrite:false});
+        const mesh = new Mesh(geometry, material);
+        mesh.position.copy(portal).setY(portal.y + 0.006);
+        mesh.renderOrder = RENDER_ORDER - 1;
+        this.scene.add(mesh);
+        return (strength)=>{
+            mesh.visible = strength > 0;
+            material.opacity = strength;
+        };
     }
 
     // A soft glowing ring the size of the portal's rim
@@ -1941,6 +1958,7 @@ export class Board3D{
         const object = found.card.object;
         const base = this.slotPosition(side, found.row, found.index);
         const from = object.position.y;
+        playSound("attackLift");
         await this.tween(220, (t)=>{object.position.copy(base).setY(from + (ATTACK_HEIGHT - from) * easeInOut(t))});
         await this.tween(180, (t)=>{object.position.copy(base).setY(ATTACK_HEIGHT + Math.sin(Math.PI * 2 * t) * 0.002)});
     }
@@ -1969,6 +1987,7 @@ export class Board3D{
         point.y = 0.004;
         const from = object.position.clone();
         await this.tween(130, (t)=>{object.position.lerpVectors(from, point, t * t)});
+        playSound(target === "player" ? "attackPlayer" : "attackHit");
         this.shake();
         await wait(90);
         const back = object.position.clone();
@@ -2035,6 +2054,15 @@ export class Board3D{
             this.shake(LIGHTNING_SHAKE, 300);
             await Promise.all(hits.map(h => this.lightning(h.side, h.id)));
         }
+        else if(theme === "greenLightning"){
+            await this.effects.gather(this.originOf(msg.source));
+            this.shake(LIGHTNING_SHAKE * 1.5, 450);
+            await Promise.all(hits.map(async (h, i)=>{
+                await wait(i * 45);
+                this.effects.scorch(h);
+                await this.lightning(h.side, h.id, GREEN_BOLT);
+            }));
+        }
         else if(theme === "arrows"){
             await Promise.all(hits.map(h => this.arrows(h.side, h.id)));
         }
@@ -2062,8 +2090,8 @@ export class Board3D{
         }
     }
 
-    // A blue bolt strikes once from the top of the screen onto the card, with a flash where it hits, and fades
-    private async lightning(side:Side, cardID:string){
+    // A bolt (blue unless told otherwise) strikes once from the top of the screen onto the card, with a flash where it hits, and fades
+    private async lightning(side:Side, cardID:string, {glow:glowColor, core:coreColor, flash:flashColor} = BLUE_BOLT){
         const found = this.fieldCard(side, cardID);
         const zone = this.zones[side][found.row][found.index];
         const target = this.slotPosition(side, found.row, found.index).setY(0.002);
@@ -2071,9 +2099,9 @@ export class Board3D{
         const start = target.clone().add(new Vector3((Math.random() - 0.5) * 0.04, 0.12, -0.16));
         // The strips are seen from either side, depending on which way the bolt runs
         const effect = {transparent:true, blending:AdditiveBlending, depthTest:false, depthWrite:false, side:DoubleSide};
-        const glow = unlit({map:this.boltTexture(), color:0x2f6dff, ...effect});
-        const core = unlit({map:this.boltTexture(), color:0xe4f4ff, ...effect});
-        const flash = new Mesh(new PlaneGeometry(SLOT * 2.4, SLOT * 2.4).rotateX(-Math.PI / 2), unlit({map:this.burstTexture(), color:0x6fb2ff, ...effect}));
+        const glow = unlit({map:this.boltTexture(), color:glowColor, ...effect});
+        const core = unlit({map:this.boltTexture(), color:coreColor, ...effect});
+        const flash = new Mesh(new PlaneGeometry(SLOT * 2.4, SLOT * 2.4).rotateX(-Math.PI / 2), unlit({map:this.burstTexture(), color:flashColor, ...effect}));
         flash.position.copy(target);
         flash.renderOrder = RENDER_ORDER + 1;
         this.scene.add(flash);
@@ -2093,7 +2121,7 @@ export class Board3D{
             glow.opacity = core.opacity = level;
             (flash.material as MeshBasicMaterial).opacity = Math.min(1, (1 - t) * 1.6);
             flash.scale.setScalar(0.7 + 0.5 * t);
-            this.light(zone, level, 0x6fb2ff);
+            this.light(zone, level, flashColor);
         });
         bolt.forEach((m)=>{this.scene.remove(m); m.geometry.dispose()});
         this.scene.remove(flash);

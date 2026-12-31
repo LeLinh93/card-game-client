@@ -4,13 +4,14 @@ import {
 } from "three";
 import {cracks} from "./cracks";
 import {EffectSource} from "./protocol";
-import {FACET_VERTEX, ICE_SHADER, QUAD_VERTEX, QUADS, QuadShader, RIFT_SHADER, ROCK_SHADER, SHIELD_SHADER, SHIELD_VERTEX, SPARK_SHADER, SPARK_VERTEX, SWORD_SHADER} from "./effectShaders";
+import {FACET_VERTEX, ICE_SHADER, BAT_SHADER, BAT_VERTEX, QUAD_VERTEX, QUADS, QuadShader, RIFT_SHADER, ROCK_SHADER, SHIELD_SHADER, SHIELD_VERTEX, SPARK_SHADER, SPARK_VERTEX, SWORD_SHADER} from "./effectShaders";
 
 // How a skill of a card looks when it hits, from the card's name or else its class and faction
-export type Theme = "fire" | "breath" | "meteor" | "arcane" | "spear" | "storm" | "star" | "blood" | "death" | "lightning"
+export type Theme = "fire" | "breath" | "meteor" | "arcane" | "spear" | "storm" | "star" | "blood" | "death" | "lightning" | "greenLightning"
     | "sword" | "arrows" | "lightArrow" | "claws" | "venom" | "shell" | "bullets" | "earthquake" | "ruin";
 
 const BY_NAME:Record<string, Theme> = {
+    "Arkhalios the Abomination":"greenLightning",
     "Fireball":"fire", "Wrath of Dragons":"fire", "Dragon's Breath":"breath", "Armageddon":"meteor",
     "Arcane bolt":"arcane", "Arcane Spear":"spear", "Wrath of the Grand Magus":"storm",
     "Earthquake":"earthquake", "Starfire":"star", "Dazzling Arrow":"lightArrow", "Poisoned Blade":"venom",
@@ -66,6 +67,8 @@ const GOLD:Palette = [0xfffbe6, 0xffc552, 0x8a4c08];
 const BLOOD:Palette = [0xff7a66, 0xd00f26, 0x4a0010];
 const GHOST:Palette = [0xf8ffd8, 0xa9cf6a, 0x1f3a22];
 const VENOM:Palette = [0xf0ffc0, 0x7ddc2a, 0x1d4a08];
+const CURSED:Palette = [0xeaffd8, 0x4dff5a, 0x06501c];
+const NIGHT:Palette = [0x5a1822, 0x26090f, 0x080306];
 const NATURE:Palette = [0xf6ffd2, 0x6fcf3f, 0x1c4d12];
 const VIOLET:Palette = [0xe9d2ff, 0x8b3fd6, 0x1d0838];
 const SMOKE:Palette = [0xb9b2a6, 0x7c756a, 0x2d2a27];
@@ -228,6 +231,67 @@ export class CardEffects{
             case "banish": return all(t => this.swallow(t));
             case "raise": return all(t => this.raise(t));
         }
+    }
+
+    // Green power gathers round the card it comes from, before its lightning strikes
+    async gather(from:Vector3){
+        const S = this.stage.size;
+        this.quad("sigil", {at:from, size:S * 2.6, colors:CURSED, life:900});
+        this.sparks(from, {count:60, colors:CURSED, spread:1.5, ring:true, height:0.5, out:-1.6, up:0.8, swirl:4, life:0.5, delay:0.15, size:0.12});
+        await wait(380);
+        this.quad("flash", {at:from, size:S * 2.6, colors:CURSED, life:260, order:4});
+        this.quad("ring", {at:from, size:S * 7, colors:CURSED, life:620});
+        this.pillar(from, CURSED, S * 1.3, this.roomAbove(from, S, S * 4), 520, 1);
+    }
+
+    // Where a green bolt has struck
+    scorch(target:EffectTarget){
+        const S = this.stage.size;
+        this.jolt(target, 0.09);
+        this.quad("blast", {at:target.at, size:S * 1.9, colors:CURSED, life:420, order:3});
+        this.crack(target.at, CURSED, S * 2, 1100);
+        this.sparks(target.at, {count:26, colors:CURSED, spread:0.3, height:0.2, out:2.4, up:2.2, gravity:-5, life:0.7, size:0.11});
+    }
+
+    // A swarm of bats bursts out of the card's square and flies off, up and past the player
+    bats(at:Vector3){
+        const S = this.stage.size, count = 46, corner:number[] = [], start:number[] = [], way:number[] = [], more:number[] = [], index:number[] = [];
+        for(let i = 0; i < count; i++){
+            const angle = i / count * Math.PI * 2 + random(-0.3, 0.3), far = random(0.05, 0.42) * S, out = random(0.5, 2.4) * S;
+            const first = [Math.cos(angle) * far, 0.05 * S, Math.sin(angle) * far * 0.8];
+            const speed = [Math.cos(angle) * out, random(1.3, 2.9) * S, Math.sin(angle) * out * 0.7 - random(0.5, 1.8) * S];
+            const own = [Math.pow(Math.random(), 1.4) * 0.55, random(0.95, 1.5), random(0.55, 1.15) * S, random(0, 6.28)];
+            [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach((c)=>{
+                corner.push(c[0], c[1], 0);
+                start.push(...first);
+                way.push(...speed);
+                more.push(...own);
+            });
+            index.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
+        }
+        const geometry = new BufferGeometry();
+        geometry.setAttribute("position", new Float32BufferAttribute(corner, 3));
+        geometry.setAttribute("start", new Float32BufferAttribute(start, 3));
+        geometry.setAttribute("way", new Float32BufferAttribute(way, 3));
+        geometry.setAttribute("own", new Float32BufferAttribute(more, 4));
+        geometry.setIndex(index);
+        const uniforms = {age:{value:0}, size:{value:S}};
+        const material = new ShaderMaterial({uniforms, vertexShader:BAT_VERTEX, fragmentShader:BAT_SHADER, side:DoubleSide, ...this.blending()});
+        const mesh = new Mesh(geometry, material);
+        mesh.position.copy(at);
+        mesh.renderOrder = this.stage.order + 7;
+        mesh.frustumCulled = false;
+        mesh.raycast = ()=>{};
+        this.stage.scene.add(mesh);
+        this.quad("smoke", {at, size:S * 2.6, colors:NIGHT, life:1200, order:1});
+        this.quad("flash", {at, size:S * 2.2, colors:BLOOD, life:380, order:2});
+        this.quad("ring", {at, size:S * 4, colors:BLOOD, life:600});
+        this.sparks(at, {count:36, colors:BLOOD, spread:0.45, height:0.2, out:1.2, up:2.2, swirl:2, life:0.9, delay:0.3, size:0.1});
+        this.stage.tween(2050, (t)=>{uniforms.age.value = t * 2.05}).then(()=>{
+            mesh.removeFromParent();
+            geometry.dispose();
+            material.dispose();
+        });
     }
 
     //the hits------------------------------------------------------------------------------

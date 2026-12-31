@@ -79,6 +79,14 @@ function load(music:Music, track:Track){
         });
 }
 
+// Fades the playing track out until another one starts, so that the end of a match can be heard
+export function hushMusic(){
+    const music = gameMusic();
+    if(music.current && music.playing[music.current]){
+        fade(music, music.current, 0);
+    }
+}
+
 // Plays the track and fades the other one out; null pauses the music.
 // If the browser blocks playing before the player has clicked anything, it starts on the next click or key.
 export function useMusic(track:Track){

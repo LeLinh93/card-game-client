@@ -12,6 +12,8 @@ import {ActionQueue, wait} from "../game/actionQueue";
 import {canAttack, canUseActive, countersText, DrawCardMessage, GameCard, isFrozen, isKnown, OFFERING, PlayerState, SelectionMessage, SkillDamageMessage, SkillEffectMessage, StartGameMessage, StateMessage, stunTurns} from "../game/protocol";
 import {hasScene, playSummon, prepareSummon, PlayingSummon} from "../game/playSummon";
 import {HEROES, heroOf, heroVideo} from "../game/heroes";
+import {hushMusic} from "../music";
+import {loadSounds, playSound} from "../sounds";
 import {Hand, handCardRect, HandCard} from "../components/Hand";
 import {CardView} from "../components/CardView";
 import {AttributeNotes} from "../components/AttributeNotes";
@@ -215,6 +217,7 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
     const turn = useRef(false);
     const pending = useRef<{action:string, cardID:string, timer:number}>(null);
 
+    useEffect(loadSounds, []);
     useEffect(()=>{
         const engine = new Engine3D();
         const b = new Board3D(engine, (side)=>{
@@ -487,6 +490,7 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
         });
         c.on("attackFailMessage", (msg:{attacker:string, isTurn:boolean})=>{
             queue.add(async ()=>{
+                playSound("attackBlock");
                 await b.landAttacker(sideOf(msg.isTurn), msg.attacker);
                 answered(msg.attacker);
             });
@@ -610,6 +614,10 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
         });
         c.on("endGameMessage", (msg:{isTurn:boolean, reason?:string})=>{
             queue.add(()=>{
+                hushMusic();
+                if(msg.isTurn){
+                    playSound("victory", 1.3);
+                }
                 setResult(msg.isTurn ? "won" : "lost");
                 setDeckOut(msg.reason === "deck");
                 setPick(null);
@@ -1163,7 +1171,7 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
                 <ChoicePrompt card={pick.cards[0]} question={pick.message} choices={pick.choices} onAnswer={(id)=>{answerPick({selection:id})}}/>
             ) : null}
             {pick && !pick.confirm && !pick.choices && pick.mode !== "list" ? (
-                <div className={isAim(pick) ? "match-pick match-pick-aim" : "match-pick"} role="dialog" aria-label={pick.message}>
+                <div className={"match-pick" + (isAim(pick) ? " match-pick-aim" : "") + (pick.message.length > 50 ? " match-question" : "") + (pick.message.length > 130 ? " match-long" : "")} role="dialog" aria-label={pick.message}>
                     <span>{pick.message}</span>
                     {isAim(pick) ? null : <button className="primary" disabled={pick.picked.length < pick.min} onClick={confirmPick}>
                         Confirm ({pick.picked.length}/{pick.amount})

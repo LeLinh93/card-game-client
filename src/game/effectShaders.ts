@@ -388,3 +388,43 @@ void main(){
     float cover = max(open, lip * 0.9);
     gl_FragColor = screen(mix(earth * lip * 0.9, inside, open), cover);
 }`;
+
+// A swarm of bats in one mesh. own: when it starts (s), how long it flies (s), its size (m), its own rhythm
+export const BAT_VERTEX = `
+attribute vec3 start, way; attribute vec4 own;
+uniform float age, size;
+varying vec2 at; varying float beat, there;
+void main(){
+    float t = (age - own.x) / own.y;
+    float go = clamp(t, 0.0, 1.0), seconds = go * own.y;
+    vec3 p = start + way * (go * 0.55 + go * go * 0.75) * own.y;
+    p.x += sin(seconds * 6.0 + own.w) * size * 0.16;
+    p.y += sin(seconds * 9.0 + own.w * 2.0) * size * 0.07;
+    there = step(0.0, t) * smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.72, t);
+    beat = sin(seconds * 24.0 + own.w);
+    at = position.xy;
+    vec4 seen = modelViewMatrix * vec4(p, 1.0);
+    float lean = sin(seconds * 5.0 + own.w) * 0.3 + clamp(way.x / size, -1.5, 1.5) * -0.22;
+    seen.xy += mat2(cos(lean), sin(lean), -sin(lean), cos(lean)) * position.xy * own.z * 0.5 * (0.5 + 0.7 * go);
+    gl_Position = projectionMatrix * seen;
+}`;
+
+// Black, with a red light along the edges of its wings; "beat" folds the wings up and down
+export const BAT_SHADER = SCREEN + `
+varying vec2 at; varying float beat, there;
+void main(){
+    float x = abs(at.x) / (0.72 + 0.28 * abs(beat)), y = at.y - x * beat * 0.42;
+    // The wing: a high bend near the body and a pointed tip, scallops below
+    float top = 0.20 + 0.30 * sin(min(x, 1.0) * 2.6) - 0.34 * x * x;
+    float low = -0.06 - 0.10 * abs(sin(x * 9.4)) + 0.18 * x * x;
+    float wing = min(min(top - y, y - low), 0.98 - x);
+    float body = 0.17 - length(vec2(at.x * 1.15, (at.y - 0.02) * 0.55));
+    float head = 0.115 - length(at - vec2(0.0, 0.2));
+    float ears = min(0.4 - at.y - abs(abs(at.x) - 0.075) * 3.2, at.y - 0.2);
+    float d = max(max(wing, body), max(head, ears));
+    float inside = smoothstep(-0.012, 0.012, d), rim = exp(-d * d * 900.0) + 0.35 * exp(-max(0.0, -d) * 14.0) * (1.0 - inside);
+    float eyes = smoothstep(0.03, 0.012, length(vec2(abs(at.x) - 0.045, at.y - 0.21)));
+    vec3 color = vec3(0.03, 0.005, 0.012) * inside + vec3(0.95, 0.10, 0.10) * rim * 0.75 + vec3(1.0, 0.35, 0.2) * eyes;
+    vec4 c = screen(color, inside * 0.96);
+    gl_FragColor = c * there;
+}`;

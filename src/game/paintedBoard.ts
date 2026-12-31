@@ -1,4 +1,4 @@
-import {Box3, BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, DirectionalLight, DoubleSide, Group, IUniform, LatheGeometry, LinearEncoding, Mesh, Object3D, PerspectiveCamera, PlaneGeometry, Quaternion, Raycaster, RepeatWrapping, ShaderMaterial, Texture, TextureLoader, Vector2, Vector3, Vector4, sRGBEncoding} from "three";
+import {AdditiveBlending, Box3, BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, DirectionalLight, DoubleSide, Group, IUniform, LatheGeometry, LinearEncoding, Mesh, Object3D, PerspectiveCamera, PlaneGeometry, Quaternion, Raycaster, RepeatWrapping, ShaderMaterial, Texture, TextureLoader, Vector2, Vector3, Vector4, VideoTexture, sRGBEncoding} from "three";
 import {Engine3D} from "./Engine3D";
 import {dimSurroundings, makeDust, smokeCanvas} from "./lighting";
 import plateImage from "../img/vampire/plate.webp";
@@ -8,6 +8,8 @@ import clothNormalImage from "../img/vampire/cloth_n.webp";
 import clothFrontImage from "../img/vampire/cloth_front.webp";
 import skyImage from "../img/vampire/sky.webp";
 import towersImage from "../img/vampire/towers.webp";
+import loopVideo from "../img/vampire/sky_loop.mp4";
+import loopFirstImage from "../img/vampire/sky_first.webp";
 import endTurnImage from "../img/board/end_turn.webp";
 
 // A play area made of paintings, for a camera that always looks from the same side. Light, shadow and mood
@@ -29,7 +31,19 @@ const GONE = ["detail", "pCube2", "pCube53", "Av", "Av1", "pTorus37", "Flag1", "
 // Fires that flicker over the paint: place in the painting (0 to 1, from the lower left) and strength
 const FIRES = [new Vector4(0.1, 0.8, 1, 0), new Vector4(0.9, 0.8, 1, 2.1), new Vector4(0.08, 0.2, 0.8, 4.4), new Vector4(0.92, 0.2, 0.8, 5.7)];
 // How far the camera is from each flat picture, in m
-const FAR = {sky:1.5, backMist:1.25, towers:1.05, mist:0.8, frontMist:0.42};
+const FAR = {sky:1.5, towers:1.05, mist:0.8, frontMist:0.42};
+
+// A looping video moves the clouds and candles behind the board.
+// How it differs from its first frame, added to the sharp paintings; it was made from the frame below their top 5%
+const MOVED = `
+uniform sampler2D film, first; uniform float playing;
+vec3 moved(vec2 at){
+    float down = (((1.0 - at.y) * 986.0 - 48.0) / 938.0 - 0.0053) / 0.9894;
+    vec2 p = vec2(at.x, 1.0 - down);
+    vec3 now = texture2D(film, p).rgb;
+    now = mix(now / 12.92, pow((now + 0.055) / 1.055, vec3(2.4)), step(0.04045, now));
+    return (now - texture2D(first, p).rgb) * smoothstep(0.0, 0.02, down) * playing;
+}`;
 
 const NOISE = `
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -53,6 +67,8 @@ vec3 lit(vec3 paint, vec2 at){
 export interface PaintedBoard{
     // Puts a cut-out avatar (transparent around it) into a side's ring
     setAvatar(side:"player" | "opponent", picture:HTMLImageElement):void;
+    // How strongly the outline of a side's avatar glows red, 0 to 1
+    setGlow(side:"player" | "opponent", level:number):void;
     stop():void;
 }
 
@@ -72,6 +88,22 @@ export async function paintedBoard(engine:Engine3D):Promise<PaintedBoard>{
     endTurn.needsUpdate = true;
     const undo:(()=>void)[] = [plate, plateNormals, cloth, clothNormals, clothFront, sky, towers, endTurn].map(map => ()=>map.dispose());
     const time = {value:0};
+    const film = async()=>{
+        // The still paintings until the video plays, or when the browser can't play it
+        const playing = {value:0};
+        const video = document.createElement("video");
+        Object.assign(video, {src:loopVideo, muted:true, loop:true, playsInline:true});
+        const first = await load(loopFirstImage), map = new VideoTexture(video);
+        video.addEventListener("timeupdate", ()=>{playing.value = 1}, {once:true});
+        video.play().catch(e => console.warn("The background video couldn't play", e));
+        undo.push(()=>{
+            video.pause();
+            video.removeAttribute("src");
+            map.dispose();
+            first.dispose();
+        });
+        return {film:{value:map}, first:{value:first}, playing};
+    };
 
     const eye = new PerspectiveCamera(VIEW.fov, VIEW.aspect, 0.05, 50);
     eye.position.copy(VIEW.position);
@@ -156,7 +188,8 @@ export async function paintedBoard(engine:Engine3D):Promise<PaintedBoard>{
         return mesh;
     };
 
-    picture(FAR.sky, {map:{value:sky}}, "uniform sampler2D map; varying vec2 at; void main(){ gl_FragColor = vec4(texture2D(map, at).rgb, 1.0); }", {order:-30, wide:2.4, size:1.1, solid:true});
+    const filmed = await film();
+    picture(FAR.sky, {map:{value:sky}, ...filmed}, MOVED + `uniform sampler2D map; varying vec2 at; void main(){ gl_FragColor = vec4(texture2D(map, at).rgb + moved(at), 1.0); }`, {order:-30, wide:2.4, size:1.1, solid:true});
     const smoke = new CanvasTexture(smokeCanvas());
     smoke.wrapS = smoke.wrapT = RepeatWrapping;
     undo.push(()=>smoke.dispose());
@@ -167,9 +200,8 @@ export async function paintedBoard(engine:Engine3D):Promise<PaintedBoard>{
             vec2 p = at * vec2(2.4, 1.0) * ${scale.toFixed(2)};
             float a = texture2D(map, p + vec2(time * ${speed.toFixed(4)}, time * 0.0012)).a, b = texture2D(map, p * 0.63 + vec2(-time * ${(speed * 0.6).toFixed(4)}, 0.37)).a;
             gl_FragColor = vec4(color, clamp((a * 0.6 + b * 0.8) * strength * (${where}), 0.0, 1.0)); }`, {order, wide:2.4, size:1.1});
-    mist(FAR.backMist, -29, 0x7d92a6, 0.3, 0.006, 0.55);
-    picture(FAR.towers, {map:{value:towers}}, NOISE + `uniform sampler2D map; uniform float time; varying vec2 at; void main(){
-        vec4 c = texture2D(map, at); float warm = smoothstep(0.08, 0.4, c.r - c.b);
+    picture(FAR.towers, {map:{value:towers}, ...filmed}, NOISE + MOVED + `uniform sampler2D map; uniform float time; varying vec2 at; void main(){
+        vec4 c = texture2D(map, at); c.rgb = max(c.rgb + moved(at), 0.0); float warm = smoothstep(0.08, 0.4, c.r - c.b);
         gl_FragColor = vec4(c.rgb * (1.0 + warm * (0.9 + 0.7 * noise(vec2(time * 4.0, floor(at.x * 24.0) * 7.0)))), c.a); }`, {order:-28, wide:2.4, size:1.1});
     mist(FAR.mist, -27, 0x7d90a3, 0.36, -0.009, 0.42, "0.35 + 0.65 * smoothstep(0.75, 0.1, at.y)");
 
@@ -207,6 +239,7 @@ export async function paintedBoard(engine:Engine3D):Promise<PaintedBoard>{
     const holder = new Box3().setFromObject(avatarMesh(scene.getObjectByName("Av1")) || scene.getObjectByName("Av1"));
     const radius = (holder.max.x - holder.min.x) / 2 * RING_WIDTH;
     const rings = {} as Record<"player" | "opponent", ShaderMaterial>;
+    const outlines = {} as Record<"player" | "opponent", Mesh>;
     (["player", "opponent"] as const).forEach((side)=>{
         const old = scene.getObjectByName(side === "player" ? "Av1" : "Av");
         // The new ring lies where the old holder does and is as wide
@@ -256,6 +289,16 @@ export async function paintedBoard(engine:Engine3D):Promise<PaintedBoard>{
         // Its lower edge lies hidden behind the front rim
         head.translateY(radius * (HEAD_SIZE / 2 - 0.7));
         rings[side] = material;
+        // The glow along its outline, on a bigger plane so that nothing cuts it off
+        const outline = part(new PlaneGeometry(radius * HEAD_SIZE * GLOW_ROOM, radius * HEAD_SIZE * GLOW_ROOM), -4.05, new ShaderMaterial({
+            uniforms:{...material.uniforms, level:{value:0}, size:{value:radius * HEAD_SIZE}}, transparent:true, blending:AdditiveBlending, depthWrite:false, depthTest:false, toneMapped:false,
+            vertexShader:"varying vec2 at; void main(){ at = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+            fragmentShader:OUTLINE,
+        }));
+        outline.quaternion.copy(head.quaternion);
+        outline.position.copy(head.position);
+        outline.visible = false;
+        outlines[side] = outline;
         undo.push(()=>material.uniforms.face.value.dispose());
     });
 
@@ -292,6 +335,10 @@ export async function paintedBoard(engine:Engine3D):Promise<PaintedBoard>{
             face.needsUpdate = true;
             rings[side].uniforms.face.value = face;
             rings[side].uniforms.there.value = 1;
+        },
+        setGlow(side, level){
+            outlines[side].visible = level > 0;
+            (outlines[side].material as ShaderMaterial).uniforms.level.value = level;
         },
         stop(){
             cancelAnimationFrame(frame);
@@ -337,18 +384,47 @@ void main(){
     gl_FragColor = vec4(color, 1.0);
 }`;
 // As seen through the ring's top, the body stays inside the hollow; only the head, towards the far side, rises over the rim
-const HEAD = `
-uniform sampler2D face; uniform float there, radius; uniform vec3 middle; varying vec2 at; varying vec3 w;
-void main(){
+const SHAPE = `
+uniform sampler2D face; uniform float there, radius; uniform vec3 middle;
+// The part of the picture that shows at this place; away: how far towards the far side of the ring it is
+vec4 shape(vec2 at, vec3 w, out float away){
     vec4 c = texture2D(face, at);
     vec3 way = w - cameraPosition;
     vec2 q = (cameraPosition + way * (middle.y - cameraPosition.y) / way.y - middle).xz / radius;
     vec2 back = normalize(middle.xz - cameraPosition.xz);
-    float away = dot(q, back), aside = abs(dot(q, vec2(-back.y, back.x)));
+    away = dot(q, back);
+    float aside = abs(dot(q, vec2(-back.y, back.x)));
     float wide = away < 0.36 ? sqrt(max(0.0, 0.585 - away * away)) : mix(0.675, 0.8, smoothstep(0.36, 0.62, away));
     float inside = 1.0 - smoothstep(wide - 0.012, wide + 0.008, aside);
-    float dim = mix(0.45, 1.0, smoothstep(-0.75, -0.2, away));
-    gl_FragColor = vec4(c.rgb * dim, c.a * there * inside);
+    vec2 edge = step(vec2(0.0), at) * step(at, vec2(1.0));
+    return vec4(c.rgb, c.a * there * inside * edge.x * edge.y);
+}`;
+const HEAD = SHAPE + `
+varying vec2 at; varying vec3 w;
+void main(){
+    float away; vec4 c = shape(at, w, away);
+    gl_FragColor = vec4(c.rgb * mix(0.45, 1.0, smoothstep(-0.75, -0.2, away)), c.a);
+}`;
+// How much bigger the outline's plane is than the picture
+const GLOW_ROOM = 1.4;
+// How much of the figure lies around each place tells how near its outline is. The glow fades out where the body sinks into the ring.
+const OUTLINE = SHAPE + `
+uniform mat4 modelMatrix; uniform float level, size; varying vec2 at;
+float there_(vec2 p, out float away){ return shape(p, (modelMatrix * vec4((p - 0.5) * size, 0.0, 1.0)).xyz, away).a; }
+void main(){
+    vec2 p = (at - 0.5) * ${GLOW_ROOM.toFixed(1)} + 0.5;
+    float away, other, near = 0.0, wide = 0.0;
+    float self = there_(p, away);
+    for(int i = 0; i < 16; i++){
+        float turn = float(i) * 0.3927;
+        vec2 way = vec2(cos(turn), sin(turn));
+        near += there_(p + way * 0.016, other) / 16.0;
+        wide += (there_(p + way * 0.035, other) + there_(p + way * 0.065, other) + there_(p + way * 0.1, other)) / 48.0;
+    }
+    float line = smoothstep(0.0, 0.45, near) * smoothstep(1.0, 0.6, near);
+    float halo = smoothstep(0.0, 0.5, wide) * (1.0 - self) + 0.45 * self * smoothstep(1.0, 0.55, wide);
+    vec3 color = vec3(1.0, 0.03, 0.015) * halo * 1.1 + vec3(1.0, 0.16, 0.08) * line * 1.2;
+    gl_FragColor = vec4(color * level * smoothstep(-0.5, 0.0, away), 1.0);
 }`;
 
 function avatarMesh(holder:Object3D):Mesh{
