@@ -25,7 +25,7 @@ export function GraveyardList(props:{title:string, cards:GameCard[], onClose:()=
             <div className="picker panel" role="dialog" aria-modal="true" aria-label={props.title} onClick={(e)=>{e.stopPropagation()}}>
                 <p className="picker-message">{props.title} ({cards.length})</p>
                 <div className="picker-row">
-                    {cards.map(card => <div key={card.id} className="graveyard-card"><WithAttributeNotes attributes={card.attribute}><CardView card={card} scale={0.45}/></WithAttributeNotes></div>)}
+                    {cards.map(card => <div key={card.id} className="graveyard-card"><WithAttributeNotes attributes={card.attribute} text={card.description}><CardView card={card} scale={0.45}/></WithAttributeNotes></div>)}
                     {cards.length <= 0 ? <p className="picker-empty">No card has gone to this graveyard yet.</p> : null}
                 </div>
                 <div className="picker-footer">

@@ -209,7 +209,7 @@ function EditDeck(props:Props & {deck:Deck, onClose:()=>void}){
                 </div>
             </aside>
 
-            {preview ? <div className="row-preview"><CardView card={preview} scale={0.6}/><AttributeNotes attributes={preview.attribute}/></div> : null}
+            {preview ? <div className="row-preview"><CardView card={preview} scale={0.6}/><AttributeNotes attributes={preview.attribute} text={preview.description}/></div> : null}
         </div>
     )
 }

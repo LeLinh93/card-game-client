@@ -137,6 +137,29 @@ export interface SelectionMessage{
 // new health comes with the updateMessage after it.
 export interface SkillDamageMessage{
     kind:string;
-    targets:{id:string, damage:number}[];
+    // blocked: its Protection took the damage
+    targets:{id:string, damage:number, blocked?:boolean}[];
     order:number;
+    source?:EffectSource;
+}
+
+// The card whose skill it is; "mine": the player's
+export interface EffectSource{
+    id:string;
+    name:string;
+    type:string;
+    class:string;
+    faction:string;
+    mine:boolean;
+}
+
+// A skill does something else to these cards, only for show: "heal", "protect", "buff", "debuff", "ready",
+// "stun", "negate", "counter", "destroy", "banish", "shapeshift" (into the card "to") or "raise" (it has
+// just been summoned from the graveyard)
+export interface SkillEffectMessage{
+    kind:string;
+    targets:string[];
+    order:number;
+    source?:EffectSource;
+    to?:string;
 }

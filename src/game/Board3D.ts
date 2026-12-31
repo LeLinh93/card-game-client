@@ -1,6 +1,6 @@
 import {
     AdditiveBlending, Box3, BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, Euler, Float32BufferAttribute, Material, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Plane, PlaneGeometry,
-    Quaternion, Raycaster, RepeatWrapping, sRGBEncoding, Texture, Vector2, Vector3
+    Quaternion, Raycaster, RepeatWrapping, ShaderMaterial, sRGBEncoding, Texture, Vector2, Vector3
 } from "three";
 import {Engine3D} from "./Engine3D";
 import {lightScene} from "./lighting";
@@ -10,7 +10,8 @@ import {canvasOf, cardCanvas, deckCanvas, FieldBand, fieldSquareCanvas, loadImag
 import {CardFace, HAS_STATS} from "../components/CardView";
 import {cracks, shockwave} from "./cracks";
 import {Hero, heroOf, heroVideo} from "./heroes";
-import {canAttack, canUseActive, GameCard, isKnown, stunTurns} from "./protocol";
+import {CardEffects, damageTheme, destroyTheme, EffectTarget} from "./cardEffects";
+import {canAttack, canUseActive, EffectSource, GameCard, isKnown, SkillDamageMessage, SkillEffectMessage, stunTurns} from "./protocol";
 
 // Assets of the threngine project
 const CARD_GEOMETRY = "75lh4pn8";    // "cardGame": the meshes Card_Front and Card_Back
@@ -152,6 +153,8 @@ interface FieldCard{
     // The card as last told, and its marks (made when first shown)
     card:GameCard;
     marks:Partial<Record<Mark, Mesh>>;
+    // The dome over it while it has Protection
+    shield?:{mesh:Mesh, material:ShaderMaterial};
 }
 
 const easeInOut = (t:number) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -355,6 +358,7 @@ export class Board3D{
         }
         this.tweens.forEach(t => t.done());
         this.tweens = [];
+        this.effectsMade?.dispose();
     }
 
     //drawing---------------------------------------------------------------------------------
@@ -917,6 +921,30 @@ export class Board3D{
         this.showMark(fieldCard, "dim", mine && (card.type === "unit" || card.type === "structure") && card.attack > 0 && !canAttack(card));
         this.showMark(fieldCard, "active", mine && this.yourTurn && canUseActive(card));
         this.showMark(fieldCard, "stun", shown && stunTurns(card) > 0);
+        this.showShield(fieldCard, shown && (card.buffs || []).some(b => b.name === "protection"));
+    }
+
+    // Protection stands over the card as a dome of light, which breaks when it has taken its hit
+    private showShield(fieldCard:FieldCard, on:boolean){
+        const shield = fieldCard.shield;
+        if(on === !!shield){
+            return;
+        }
+        if(!on){
+            fieldCard.shield = null;
+            this.effects.breakShield(fieldCard.object.position.clone(), shield).then(()=>{
+                shield.mesh.removeFromParent();
+                shield.mesh.geometry.dispose();
+                shield.material.dispose();
+            });
+            return;
+        }
+        const made = fieldCard.shield = this.effects.shield();
+        fieldCard.object.add(made.mesh);
+        this.tween(620, (t)=>{made.material.uniforms.built.value = t});
+        if(this.markFrame === null){
+            this.markFrame = requestAnimationFrame(this.pulseMarks);
+        }
     }
 
     private showMark(fieldCard:FieldCard, mark:Mark, on:boolean){
@@ -1087,14 +1115,19 @@ export class Board3D{
     private pulseMarks = (now:number)=>{
         const lit = (mark:Mark) => (["player", "opponent"] as Side[]).some(side => (["front", "back"] as Row[]).some(row =>
             this.field[side][row].some(f => f && f.marks[mark] && f.marks[mark].visible)));
+        let shielded = false;
         this.markMaterials.hero.opacity = 0.75 + 0.25 * Math.sin(now / 320);
         this.markMaterials.active.opacity = 0.8 + 0.2 * Math.sin(now / 200);
         (["player", "opponent"] as Side[]).forEach(side => (["front", "back"] as Row[]).forEach(row => this.field[side][row].forEach((f)=>{
             if(f && f.marks.stun && f.marks.stun.visible){
                 this.turnStun(f.marks.stun, now);
             }
+            if(f && f.shield){
+                f.shield.material.uniforms.time.value = now / 1000 % 1000;
+                shielded = true;
+            }
         })));
-        this.markFrame = !this.stopped && (lit("hero") || lit("active") || lit("stun")) ? requestAnimationFrame(this.pulseMarks) : null;
+        this.markFrame = !this.stopped && (lit("hero") || lit("active") || lit("stun") || shielded) ? requestAnimationFrame(this.pulseMarks) : null;
     }
 
     // A thin gold line just inside the card's edge, in the gold of the hand cards' frame (much thinner)
@@ -1873,20 +1906,78 @@ export class Board3D{
         await this.tween(220, (t)=>{object.position.lerpVectors(from, base, easeInOut(t))});
     }
 
-    // A skill's damage hits these cards: magical damage strikes each with lightning from the sky,
-    // physical damage with three glowing arrows
-    async skillDamage(kind:string, cardIDs:string[]){
-        const hits = cardIDs.map((id)=>{
+    private effectsMade:CardEffects = null;
+
+    private get effects():CardEffects{
+        return this.effectsMade || (this.effectsMade = new CardEffects({
+            scene:this.scene,
+            camera:this.camera,
+            pixels:()=>this.engine.mount.clientHeight * Math.min(window.devicePixelRatio, 2),
+            size:this.squareSize,
+            order:RENDER_ORDER,
+            tween:(duration, update)=>this.tween(duration, update),
+            shake:(power, duration)=>{this.shake(power, duration)},
+        }));
+    }
+
+    // The cards on the field an effect happens to; those that are gone are left out
+    private onField(cardIDs:string[]):(EffectTarget & {side:Side, id:string})[]{
+        return cardIDs.map((id)=>{
             const side = (["player", "opponent"] as Side[]).find(s => this.fieldCard(s, id));
-            return side ? {side, id} : null;
+            if(!side){
+                return null;
+            }
+            const {card, row, index} = this.fieldCard(side, id);
+            return {side, id, at:this.slotPosition(side, row, index), object:card.object};
         }).filter(h => h);
+    }
+
+    // Where a skill comes from: its card on the field, or else its player's edge of the board
+    private originOf(source:EffectSource):Vector3{
+        const found = source ? this.onField([source.id])[0] : null;
+        if(found){
+            return found.at.clone().setY(0.006);
+        }
+        const mine = !source || source.mine;
+        return new Vector3(FIELD_X, 0.012, mine ? 0.078 : -0.112);
+    }
+
+    // A skill's damage hits these cards, in the look of the card it comes from
+    async skillDamage(msg:SkillDamageMessage){
+        const hits = this.onField(msg.targets.map(t => t.id));
         if(hits.length === 0){
             return;
         }
-        if(kind === "magical"){
+        const theme = damageTheme(msg.kind, msg.source);
+        if(theme === "lightning"){
             this.shake(LIGHTNING_SHAKE, 300);
+            await Promise.all(hits.map(h => this.lightning(h.side, h.id)));
         }
-        await Promise.all(hits.map(h => kind === "magical" ? this.lightning(h.side, h.id) : this.arrows(h.side, h.id)));
+        else if(theme === "arrows"){
+            await Promise.all(hits.map(h => this.arrows(h.side, h.id)));
+        }
+        else{
+            await this.effects.strike(theme, hits, this.originOf(msg.source), msg.source);
+        }
+    }
+
+    // What a skill does to these cards besides damage
+    async skillEffect(msg:SkillEffectMessage){
+        const cards = this.onField(msg.targets);
+        if(cards.length === 0){
+            return;
+        }
+        if(msg.kind === "destroy"){
+            await this.effects.strike(destroyTheme(msg.source), cards, this.originOf(msg.source), msg.source);
+        }
+        else if(msg.kind === "shapeshift"){
+            await this.effects.shapeshift(cards[0]);
+            // The new card is there when the leaves clear, it doesn't fly in
+            this.land(msg.to);
+        }
+        else{
+            await this.effects.touch(msg.kind, cards, msg.source);
+        }
     }
 
     // A blue bolt strikes once from the top of the screen onto the card, with a flash where it hits, and fades
@@ -2097,14 +2188,28 @@ export class Board3D{
         return texture;
     }
 
-    // The whole play area shakes for a moment
+    // How many shakes are going on, how strong each is now, and where the play area belongs
+    private shakes = new Set<{strength:number}>();
+    private still:Vector3 = null;
+
+    // The whole play area shakes for a moment. Of several shakes at once the strongest counts.
     private shake(power = 0.0025, duration = 260){
         const scene = this.scene;
-        const origin = scene.position.clone();
+        if(this.shakes.size === 0){
+            this.still = scene.position.clone();
+        }
+        const mine = {strength:power}, origin = this.still;
+        this.shakes.add(mine);
         this.tween(duration, (t)=>{
-            const strength = power * (1 - t);
+            mine.strength = power * (1 - t);
+            const strength = Math.max(...Array.from(this.shakes, s => s.strength));
             scene.position.set(origin.x + (Math.random() - 0.5) * strength, origin.y + (Math.random() - 0.5) * strength, origin.z + (Math.random() - 0.5) * strength);
-        }).then(()=>{scene.position.copy(origin)});
+        }).then(()=>{
+            this.shakes.delete(mine);
+            if(this.shakes.size === 0){
+                scene.position.copy(origin);
+            }
+        });
     }
 
     // A face-down card whose skill goes off (a trap) turns face up, showing "card"
@@ -2191,7 +2296,10 @@ export class Board3D{
     }
 
     private animate = (now:number)=>{
-        this.tweens = this.tweens.filter((tween)=>{
+        // An update can start others: those are kept for the next frame
+        const running = this.tweens;
+        this.tweens = [];
+        const left = running.filter((tween)=>{
             const t = Math.min(1, (now - tween.start) / tween.duration);
             tween.update(t);
             if(t >= 1){
@@ -2200,6 +2308,7 @@ export class Board3D{
             }
             return true;
         });
+        this.tweens = left.concat(this.tweens);
         this.frame = this.tweens.length > 0 ? requestAnimationFrame(this.animate) : null;
     }
 

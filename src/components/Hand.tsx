@@ -61,7 +61,7 @@ export function Hand(props:{side:Side, cards:HandCard[], backImage:string, heldI
             {preview ? (
                 <div className={"hand-preview notes-" + notesSide({left:preview.left, right:preview.left + preview.width})} style={{left:preview.left, bottom:PREVIEW_MARGIN}} aria-hidden="true">
                     <CardView card={preview.card} scale={preview.width / 400}/>
-                    <AttributeNotes attributes={preview.card.attribute}/>
+                    <AttributeNotes attributes={preview.card.attribute} text={preview.card.description}/>
                 </div>
             ) : null}
         </div>

@@ -9,7 +9,7 @@ import {Engine3D} from "../game/Engine3D";
 import {Board3D, DragKind, DropTarget, Row, Side} from "../game/Board3D";
 import {Connection} from "../game/connection";
 import {ActionQueue, wait} from "../game/actionQueue";
-import {canAttack, canUseActive, countersText, DrawCardMessage, GameCard, isKnown, OFFERING, PlayerState, SelectionMessage, SkillDamageMessage, StartGameMessage, StateMessage, stunTurns} from "../game/protocol";
+import {canAttack, canUseActive, countersText, DrawCardMessage, GameCard, isKnown, OFFERING, PlayerState, SelectionMessage, SkillDamageMessage, SkillEffectMessage, StartGameMessage, StateMessage, stunTurns} from "../game/protocol";
 import {hasScene, playSummon, prepareSummon, PlayingSummon} from "../game/playSummon";
 import {HEROES, heroOf, heroVideo} from "../game/heroes";
 import {Hand, handCardRect, HandCard} from "../components/Hand";
@@ -506,7 +506,11 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
         });
         // A skill's damage: lightning or arrows hit the cards before their new health shows
         c.on("skillDamageMessage", (msg:SkillDamageMessage)=>{
-            queue.add(()=>b.skillDamage(msg.kind, msg.targets.map(t => t.id)));
+            queue.add(()=>b.skillDamage(msg));
+        });
+        // What else a skill does: a heal, a shield, a card that changes; it shows before the new state
+        c.on("skillEffectMessage", (msg:SkillEffectMessage)=>{
+            queue.add(()=>b.skillEffect(msg));
         });
         // A skill summons a card: the queue waits until the player has chosen its zone
         c.on("specialSummonMessage", (msg:{card:GameCard, isTurn:boolean})=>{
@@ -1071,7 +1075,7 @@ export function Match(props:{mode:Mode, friend?:{id:string, name:string}, connec
                      }
                  }}/>
             <div className="summon-stage" ref={stage}/>
-            {inspected ? <div className="match-inspect" aria-live="polite"><CardView card={inspected} scale={0.75} negated={!!inspected.negated}/>{fieldNote(inspected) ? <p className="match-inspect-note">{fieldNote(inspected)}</p> : null}<AttributeNotes attributes={inspected.attribute}/></div> : null}
+            {inspected ? <div className="match-inspect" aria-live="polite"><CardView card={inspected} scale={0.75} negated={!!inspected.negated}/>{fieldNote(inspected) ? <p className="match-inspect-note">{fieldNote(inspected)}</p> : null}<AttributeNotes attributes={inspected.attribute} text={inspected.description}/></div> : null}
             {activatable && activatable.rect ? (
                 <div className="match-activate-list" style={{left:activatable.rect.left + activatable.rect.width / 2, top:activatable.rect.top + activatable.rect.height / 2}}
                         onPointerLeave={(e)=>{

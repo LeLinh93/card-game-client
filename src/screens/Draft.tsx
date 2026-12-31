@@ -276,7 +276,7 @@ export function Draft(props:{session:Session, friend?:{id:string, name:string}, 
                     </div>
                 </aside>
             </div>
-            {preview ? <div className="row-preview"><CardView card={preview} scale={0.6}/><AttributeNotes attributes={preview.attribute}/></div> : null}
+            {preview ? <div className="row-preview"><CardView card={preview} scale={0.6}/><AttributeNotes attributes={preview.attribute} text={preview.description}/></div> : null}
         </div>
     )
 }
@@ -338,7 +338,7 @@ function Offer(props:{cards:Card[], marked:string[], onToggle:(id:string)=>void}
                     return(
                         <button key={card._id} className={picked ? "draft-card picked" : "draft-card"} aria-pressed={picked} aria-label={card.name}
                                 style={{animationDelay:i * 40 + "ms"}} onClick={()=>{props.onToggle(card._id)}}>
-                            <WithAttributeNotes attributes={card.attribute}><CardView card={card} scale={scale}/></WithAttributeNotes>
+                            <WithAttributeNotes attributes={card.attribute} text={card.description}><CardView card={card} scale={scale}/></WithAttributeNotes>
                         </button>
                     )
                 })}

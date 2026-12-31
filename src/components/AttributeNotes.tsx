@@ -17,7 +17,10 @@ function loadAttributes():Promise<Attribute[]>{
     return loading;
 }
 
-function useNotes(names:string[]):Attribute[]{
+// A keyword of the card's text, not an attribute of the card
+const PROTECTION:Attribute = {name:"protection", des:"Negates the damage of the next hits: the number is how many. Each time this card attacks, it loses 1 Protection."};
+
+function useNotes(names:string[], text:string):Attribute[]{
     const [list, setList] = useState(known);
     const missing = !list && (names || []).length > 0;
     useEffect(()=>{
@@ -28,13 +31,13 @@ function useNotes(names:string[]):Attribute[]{
         loadAttributes().then(l => left || setList(l), ()=>{});
         return ()=>{left = true};
     }, [missing]);
-    return (list || []).filter(a => (names || []).includes(a.name));
+    return (list || []).filter(a => (names || []).includes(a.name)).concat(/\bProtection \d/.test(text || "") ? [PROTECTION] : []);
 }
 
 // What each attribute of a card means, shown with a card the player looks at. It takes no mouse
 // events: the pointer goes through it to what lies under it.
-export function AttributeNotes(props:{attributes:string[]}){
-    const notes = useNotes(props.attributes);
+export function AttributeNotes(props:{attributes:string[], text?:string}){
+    const notes = useNotes(props.attributes, props.text);
     if(notes.length === 0){
         return null;
     }
@@ -57,7 +60,7 @@ export function notesSide(card:{left:number, right:number}):"left" | "right"{
 
 // Around a card in a list: its notes show beside it while the pointer is over it. They are drawn on
 // the page itself, so a list that scrolls doesn't cut them off.
-export function WithAttributeNotes(props:{attributes:string[], children:ReactNode}){
+export function WithAttributeNotes(props:{attributes:string[], text?:string, children:ReactNode}){
     const [place, setPlace] = useState<{top:number, left:number, right:number}>(null);
     const enter = (e:PointerEvent<HTMLDivElement>)=>{
         // A finger scrolls the list and has nowhere to hover
@@ -73,7 +76,7 @@ export function WithAttributeNotes(props:{attributes:string[], children:ReactNod
             {props.children}
             {place ? createPortal(
                 <div className="attribute-notes-at" style={side === "right" ? {top:place.top, left:place.right} : {top:place.top, right:document.documentElement.clientWidth - place.left}}>
-                    <AttributeNotes attributes={props.attributes}/>
+                    <AttributeNotes attributes={props.attributes} text={props.text}/>
                 </div>, document.body) : null}
         </div>
     )

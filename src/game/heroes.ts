@@ -21,7 +21,7 @@ export const HEROES:Record<string, Hero> = {
     "Robin the Great": {
         title: "Hero of Meria",
         line: "Follow me, and we will not fall!",
-        video: file("robin.mp4"),
+        video: file("robin.mp4?v=2"),
         voice: file("robin.mp3"),
         from: 2.8,
         light: "#ffd97a",
@@ -39,7 +39,7 @@ export const HEROES:Record<string, Hero> = {
     "Reinhardt von Blutstein": {
         title: "Lord of Blutstein",
         line: "Blood moon tonight? How fitting.",
-        video: file("reinhardt.mp4"),
+        video: file("reinhardt.mp4?v=2"),
         voice: file("reinhardt.mp3"),
         from: 0,
         light: "#ff8a78",
